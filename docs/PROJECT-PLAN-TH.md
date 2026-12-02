@@ -26,11 +26,13 @@
 - [x] ยืนยันว่า repository เป็น Fork ของ upstream ที่ถูกต้อง
 - [x] ยืนยัน owner, default branch, visibility และ license
 - [x] สร้าง branch แยกสำหรับการพัฒนา
-- [ ] กำหนดชื่อผลิตภัณฑ์/เวอร์ชันและ metadata ภายใน source
-- [ ] แยก URL สำหรับ Release, Update และ Pricing Catalog ออกจาก upstream
+- [x] กำหนดชื่อผลิตภัณฑ์ทำงานและเอกสารระบุอัตลักษณ์ Repository (metadata ภายใน source ยังรอดำเนินการ)
+- [ ] ตรวจและแยก URL สำหรับ Release, Update และ Pricing Catalog ออกจาก upstream (พบกลไก detect custom Git fork แล้ว; ต้องทดสอบ call sites ก่อนแก้)
 - [ ] เพิ่มแนวทาง sync upstream โดยไม่ทับงานเฉพาะของเรา
 
 ### Phase 2 — Source & Security Audit
+
+- [x] จัดทำ Static Review baseline: `docs/SOURCE-AUDIT-TH.md` (ยังไม่ใช่ผล audit เต็มรูปแบบ)
 - [ ] ตรวจ credential lifecycle และ secure storage ทุก platform
 - [ ] ตรวจ OAuth, token import/export และ account switching
 - [ ] ตรวจ localhost HTTP, Origin, CSRF, auth token และ remote binding
@@ -39,7 +41,7 @@
 - [ ] จัดทำรายงานความเสี่ยงพร้อมไฟล์/บรรทัดและหลักฐานทดสอบ
 
 ### Phase 3 — Thai Edition
-- [ ] สำรวจข้อความ UI และ locale fallback ทั้งหมด
+- [x] สำรวจโครงสร้าง locale และ fallback เบื้องต้น; ยืนยันจุดที่ต้องเพิ่มภาษาไทยใน Panel, settings normalization และ Standalone
 - [ ] เพิ่มภาษาไทยให้ Panel, Standalone Web, CLI และข้อความแจ้งเตือน
 - [ ] ตรวจรูปแบบวันที่ เวลา ตัวเลข สกุลเงิน และ timezone
 - [ ] เพิ่มเอกสารติดตั้ง/ใช้งานภาษาไทย
@@ -56,7 +58,7 @@
 - [ ] ทดสอบติดตั้งใหม่, upgrade, rollback และรักษาข้อมูลเดิม
 - [ ] จัดทำ release artifacts, checksum และ release notes
 
-## เกณฑ์รับงาน
+## สถานะปัจจุบัน (2026-12-03)\n\n- เพิ่ม README ภาษาไทยและปรับ README หลักให้ชี้ไปยัง Fork\n- เพิ่มเอกสาร Project Identity และ Static Source Audit\n- ยังไม่มีการแก้ไข Runtime Source Code, ยังไม่ได้ Clone/Build/Test และยังไม่มี CI result\n- ทำงานบน `work/thai-foundation`; ยังไม่ Merge เข้า `main`\n\n## เกณฑ์รับงาน
 
 แต่ละ phase ต้องมี:
 - รายการไฟล์และการเปลี่ยนแปลง
