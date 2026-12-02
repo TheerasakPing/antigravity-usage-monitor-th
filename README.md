@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Antigravity Usage & Speed Monitor Logo" width="84" />
+<img src="assets/logo.svg" alt="Antigravity Usage Monitor TH Logo" width="84" />
 
 # Antigravity Usage Monitor TH
 
@@ -9,11 +9,11 @@ Local usage, speed, context, and quota monitor for Google Antigravity 2.0, Antig
 [![Release](https://img.shields.io/github/v/release/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=2A5E76&label=release)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/TheerasakPing/antigravity-usage-monitor-th/total?style=flat-square&color=0ea5e9)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases)
 [![Stars](https://img.shields.io/github/stars/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=f59e0b)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/stargazers)
-[![License](https://img.shields.io/github/license/yuhuan-dev/antigravity-usage-monitor?style=flat-square&color=3b82f6)](LICENSE)
+[![License](https://img.shields.io/github/license/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=3b82f6)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20packages-10b981?style=flat-square)](#local-development)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6366f1?style=flat-square)](#client-support)
 
-[ภาษาไทย](README.th.md) · [ภาษาไทย](README.th.md) · English · [简体中文](README.zh-CN.md)
+[ภาษาไทย](README.th.md) · English · [简体中文](README.zh-CN.md)
 
 [Features](#features) · [Screenshots](#screenshots) · [Client Support](#client-support) · [Installation](#installation) · [Usage](#usage) · [Development](#local-development)
 
@@ -23,7 +23,7 @@ Local usage, speed, context, and quota monitor for Google Antigravity 2.0, Antig
 
 <br />
 
-[Fork Releases](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases) · [Upstream project](https://github.com/yuhuan-dev/antigravity-usage-monitor) ·
+[Fork Releases](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases) · [Upstream project](https://github.com/yuhuan-dev/antigravity-usage-monitor)
 
 </div>
 
