@@ -53,7 +53,53 @@ Branch: `work/thai-foundation`
 
 ไม่พบหลักฐานเพียงพอที่จะประกาศว่า Security ผ่านหรือไม่พบช่องโหว่จากการอ่านบางส่วนนี้ และยังไม่มี dynamic test / penetration test
 
-## 5. Quality / CI
+## 5. ผลตรวจเชิงลึกเพิ่มเติม (Static Review)
+
+### Updater — ZIP Channel
+
+Source: `sidecars/panel/backend/plugin-updater.mjs`
+
+สิ่งที่ยืนยันได้:
+- จำกัดเวลา fetch 25 วินาที และตรวจ HTTP status
+- ตรวจ ZIP magic bytes `PK` และขนาดขั้นต่ำ 1 KiB
+- ตรวจ core files และ SemVer หลังแตกไฟล์
+- ทำ JS syntax preflight ก่อนเขียนทับ
+- สำรองไฟล์ก่อน copy และมี rollback/prune path
+- ใช้ `sanitizeTrustedGithubUrl()` จำกัด URL เป็น HTTPS และ host GitHub ที่ระบุ พร้อม repository path prefix
+
+ความเสี่ยง/ช่องว่างที่ต้องทดสอบ:
+- **Medium — ไม่มี package authenticity verification ที่เห็นใน flow นี้:** ไม่พบการตรวจ checksum จาก release metadata หรือ signature ก่อนติดตั้ง; HTTPS/GitHub host allowlist ไม่ป้องกันกรณีบัญชีหรือ Release ถูกยึด
+- **Medium — ไม่มีเพดานขนาด response ที่เห็นใน flow นี้:** `res.arrayBuffer()` อ่าน ZIP ทั้งก้อนเข้า memory ก่อนตรวจขนาดขั้นต่ำ จึงควรเพิ่มเพดาน download bytes และทดสอบ Content-Length ที่ผิด/ไม่มีค่า
+- **Medium — Archive resource exhaustion:** ยังไม่เห็นเพดานจำนวน entries, expanded size หรือ compression ratio ก่อนแตกไฟล์; ควรทดสอบ ZIP bomb และ archive ที่มีไฟล์จำนวนมาก
+- **Needs validation — ZIP extraction:** ใช้ .NET `ZipFile.ExtractToDirectory` บน Windows และ `unzip` บน Unix; ต้องมี adversarial tests สำหรับ `../`, absolute paths, symlink และ duplicate entries แยกตาม OS ก่อนสรุปว่าปลอดภัย
+- **Needs validation — staging cleanup:** ตรวจว่า staging path ไม่ชนกันเมื่อมีหลาย process และ cleanup ไม่ลบไฟล์นอก DATA_DIR
+
+ข้อสังเกต: URL allowlist ตรวจ host และ repository path prefix แต่ต้องตรวจ redirect behavior ของ fetch ด้วย; การตรวจ URL ก่อน fetch อย่างเดียวไม่ยืนยันว่า redirect ปลายทางยังอยู่ใน allowlist
+
+### Vault / Keyring
+
+Source: `account-vault-crypto.mjs`, `account-keyring-store.mjs`
+
+- Vault ใช้ scrypt (`N=16384, r=8, p=1`) และ AES-256-GCM พร้อม random 96-bit IV, 128-bit tag และ AAD แยกตาม entry/account
+- มี unlock cooldown หลังใส่รหัสผิดครบ 5 ครั้ง โดยเริ่ม 5 วินาทีและเพิ่มได้ถึง 60 วินาที
+- Password minimum ปัจจุบันคือ **4 ตัวอักษร**; แม้มี scrypt และ cooldown แต่เกณฑ์นี้ต่ำสำหรับการปกป้อง Credential ที่มีมูลค่าสูง ควรออกแบบ migration/UX เพื่อยกระดับ passphrase และทดสอบการกู้คืนก่อนเปลี่ยน
+- ยังต้องตรวจ permission ของ vault directory/file, atomic write, lock file, process crash, key buffer lifecycle และการย้ายข้อมูลเก่าในทุก OS
+
+### Standalone HTTP
+
+Source: `standalone-server.mjs`
+
+- ค่าเริ่มต้น bind `127.0.0.1`; non-loopback bind ต้องมี token
+- มี constant-time secret comparison, จำกัด JSON body 1 MiB, no-store และ nosniff headers
+- POST ตรวจ `Sec-Fetch-Site` และ Origin/Host เมื่อมี Origin; เมื่อไม่มี Origin จะยอมให้ผ่านเงื่อนไข same-origin helper จึงต้องตรวจว่าทุก mutation route ยังบังคับ token และ action nonce อย่างถูกต้อง
+- Auth cookie ตั้ง `HttpOnly; SameSite=Strict` แต่ในจุดที่ตรวจไม่เห็น `Secure` attribute; ต้องกำหนด behavior ให้ถูกต้องเมื่อใช้งานหลัง TLS reverse proxy โดยไม่ทำให้ HTTP loopback ใช้งานไม่ได้
+- ต้องตรวจ token query handling, log/referrer exposure, brute-force/rate limiting และ host-header edge cases ด้วย integration tests
+
+### Test Coverage Gap
+
+จาก repository tree ปัจจุบันพบ test files สำหรับ account login/switch และ Host-i18n แต่ยังไม่พบไฟล์ทดสอบที่ระบุชัดว่าเป็น dedicated updater security test suite สำหรับ ZIP/Git update flow. ต้องตรวจว่ามี coverage ทางอ้อมใน test อื่นหรือไม่ก่อนสรุป coverage ทั้งหมด
+
+## 6. Quality / CI
 
 - CI workflow ใช้ Node.js 22 และรันทดสอบ Panel บน Ubuntu/macOS/Windows
 - Workflow trigger สำหรับ push จำกัด `main` และ `release/**`; branch งานนี้จะไม่ถูกทดสอบจาก push โดย workflow ปัจจุบันโดยตรง
