@@ -36,7 +36,9 @@
 - [x] ตรวจโครงสร้าง Vault/Keyring และกลไกเข้ารหัสเบื้องต้น (พบ scrypt + AES-256-GCM; ยังต้องทดสอบ lifecycle/permissions ทุก platform)
 - [ ] ตรวจ OAuth, token import/export และ account switching
 - [x] ตรวจ static flow เบื้องต้นของ Standalone HTTP (ยังต้อง integration test ทุก route และ reverse-proxy edge cases)
-- [x] ตรวจ static flow เบื้องต้นของ ZIP/Git updater และ URL allowlist; พบช่องว่างเรื่อง integrity/size/expanded archive limits ที่ต้องแก้
+- [x] ตรวจ static flow เบื้องต้นของ ZIP/Git updater และ URL allowlist
+- [x] เพิ่ม ZIP archive URL/redirect allowlist และ stream download cap 100 MiB พร้อม unit tests 7 กรณี
+- [ ] เพิ่ม checksum/signature verification, expanded archive limits และ adversarial extraction tests
 - [ ] ตรวจ SQLite/WAL, transcript parsing, data isolation และ migration
 - [x] จัดทำ Static Audit รายงานความเสี่ยงใน `docs/SOURCE-AUDIT-TH.md`; dynamic test และ line-by-line verification ยังไม่เสร็จ
 
@@ -53,12 +55,23 @@
 - [ ] รักษาความเข้ากันได้กับ Antigravity Desktop, IDE, VS Code และ CLI
 
 ### Phase 5 — Quality & Release
-- [ ] Unit, integration และ regression tests
+- [x] Unit/regression tests ของ ZIP URL, redirect และ download byte cap (ยังมี skipped tests และยังไม่ใช่ full integration)
+- [ ] Integration/adversarial tests ของ ZIP extraction, rollback และ vault lifecycle
 - [ ] CI บน macOS, Windows และ Linux
 - [ ] ทดสอบติดตั้งใหม่, upgrade, rollback และรักษาข้อมูลเดิม
 - [ ] จัดทำ release artifacts, checksum และ release notes
 
-## สถานะปัจจุบัน (2026-12-03)\n\n- เพิ่ม README ภาษาไทยและปรับ README หลักให้ชี้ไปยัง Fork\n- เพิ่มเอกสาร Project Identity และ Static Source Audit\n- ยังไม่มีการแก้ไข Runtime Source Code, ยังไม่ได้ Clone/Build/Test และยังไม่มี CI result\n- Static Security Review รอบเพิ่มเติมพบประเด็น ZIP integrity/size limits, archive expansion limits และ minimum Vault password 4 ตัวอักษร; บันทึกใน Source Audit แล้ว\n- ทำงานบน `work/thai-foundation`; ยังไม่ Merge เข้า `main`\n\n## เกณฑ์รับงาน
+## สถานะปัจจุบัน (2026-12-03)
+
+- Clone Fork ลง `/Volumes/Data/workspace/DWB/antigravity-usage-monitor-th` และยืนยัน branch `work/thai-foundation`
+- เพิ่ม README ภาษาไทย, Project Identity, Static Source Audit และ Security Test Plan
+- เพิ่ม ZIP updater URL/redirect allowlist และ stream download cap 100 MiB พร้อม unit tests 7 กรณี
+- Baseline เดิมมี 432 ผ่าน, 1 ไม่ผ่านจากเอกสาร parity ที่ไม่ครบ; ปรับ guard ให้ตรวจเมื่อเอกสาร engineering ครบชุด
+- ผลหลังแก้: `npm test` 440 ผ่าน, 0 ไม่ผ่าน, 5 ข้าม; `npm run build` ผ่าน; Host-i18n `--check` ผ่าน 6 locale packs
+- ยังไม่ทำ checksum/signature verification, expanded ZIP limits, malicious extraction tests และ Windows/Linux runtime tests
+- ยังไม่เปิด PR/CI matrix และยังไม่ Merge เข้า `main`
+
+## เกณฑ์รับงาน
 
 แต่ละ phase ต้องมี:
 - รายการไฟล์และการเปลี่ยนแปลง

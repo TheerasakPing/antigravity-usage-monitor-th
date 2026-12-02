@@ -75,3 +75,17 @@ Branch: `work/thai-foundation`
 3. ทดสอบ macOS, Windows และ Linux โดยเฉพาะ extraction / keyring
 4. ยืนยันว่าข้อมูลผู้ใช้และ credential ไม่เปลี่ยนเมื่อ update fail
 5. เก็บผล CI และ artifact logs ที่ไม่มี secrets
+
+## F. ZIP updater regression — รอบ implementation แรก
+
+| ID | Test | ผลบน macOS/Node 22 |
+|---|---|---|
+| UPD-013 | Archive URL ต้องเป็น HTTPS และอยู่ใต้ repository path ที่กำหนด | PASS — unit test |
+| UPD-014 | Final redirect URL ต้องเป็น HTTPS และอยู่ใน GitHub download host allowlist | PASS — unit test |
+| UPD-015 | Content-Length เกิน 100 MiB ต้อง reject ก่อนอ่าน body | PASS — unit test |
+| UPD-016 | Stream เกิน 100 MiB แม้ไม่มี Content-Length ต้อง cancel และ reject | PASS — unit test |
+| UPD-017 | Stream ปกติภายในเพดานต้องได้ bytes ครบ | PASS — unit test |
+| UPD-018 | Redirect ไปยัง untrusted host ต้อง reject ก่อน request ปลายทาง | PASS — unit test |
+| UPD-019 | Redirect ไป GitHub release-assets ที่อนุญาตต้องตามต่อแบบ manual | PASS — unit test |
+
+**ยังไม่ผ่านการตรวจรับเต็มรูปแบบ:** UPD-001 ถึง UPD-012 ยังต้องทำ adversarial extraction, ZIP bomb/expanded-size, integrity/signature, concurrent updater, rollback และทดสอบ Windows/macOS/Linux จริง

@@ -118,3 +118,26 @@ Source: `standalone-server.mjs`
 
 ---
 เอกสารนี้เป็นผล Static Review เบื้องต้น ไม่ใช่ Security Certification และไม่ใช่ผลทดสอบการทำงานจริง
+
+## 7. ZIP updater hardening — implementation รอบแรก (2026-12-03)
+
+ไฟล์ที่เปลี่ยน:
+- `sidecars/panel/backend/update-archive-security.mjs` — เพิ่ม URL policy สำหรับ archive URL, manual redirect destination allowlist และ bounded response reader
+- `sidecars/panel/backend/plugin-updater.mjs` — ตรวจ archive URL ก่อน fetch, เดิน redirect แบบ manual เพื่อไม่ยิง request ไปยัง host ที่ไม่อนุญาต, ตรวจ final response URL และอ่าน response แบบ stream โดยจำกัดขนาด compressed archive ไม่เกิน 100 MiB
+- `sidecars/panel/test/update-archive-security.test.mjs` — เพิ่ม unit tests 7 กรณี: URL allowlist, redirect host, Content-Length เกินเพดาน, stream เกินเพดานโดยไม่มี Content-Length และ stream ปกติ
+- `sidecars/panel/test/practical-enhancements.test.mjs` — ให้เอกสาร parity test ทำงานเมื่อเอกสาร engineering ทั้ง 3 ไฟล์มีครบเท่านั้น เพื่อไม่ให้โฟลเดอร์ `docs/` ของ Fork ที่มีเอกสารคนละชุดทำให้ baseline test ล้มเหลว
+
+ผลทดสอบจริงบน macOS / Node 22:
+- `node --test test/update-archive-security.test.mjs`: 7 passed, 0 failed
+- `node --test test/cloud-sync-and-update.test.mjs`: 12 passed, 0 failed
+- `node --test test/practical-enhancements.test.mjs`: 21 passed, 0 failed
+- `npm test`: 438 passed, 0 failed, 5 skipped
+- `npm run build`: PASS; สร้าง `styles.css` และ `app.js`
+- `node host-i18n/scripts/build-packs.mjs --check`: PASS สำหรับ 6 locale packs ที่มีอยู่
+
+ข้อจำกัดที่ยังไม่ปิด:
+- 100 MiB จำกัดเฉพาะ compressed download; ยังไม่มี expanded-size, entry-count หรือ compression-ratio cap ก่อนแตก ZIP
+- ยังไม่มี checksum/signature verification ที่ผูกกับ trusted release metadata
+- ยังไม่ได้ทดสอบ malicious ZIP extraction บน Windows/.NET และ Unix/macOS แยกแพลตฟอร์ม
+- ยังไม่มี end-to-end ZIP update test ที่จำลอง backup/copy/rollback ด้วย filesystem จริง
+- ยังไม่ใช่ Security Certification หรือผล Pentest

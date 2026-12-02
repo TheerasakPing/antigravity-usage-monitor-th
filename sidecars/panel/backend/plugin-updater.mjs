@@ -39,6 +39,12 @@ import {
   saveJson,
 } from './config.mjs';
 import {
+  fetchTrustedUpdateResponse,
+  isTrustedUpdateArchiveUrl,
+  isTrustedUpdateResponseUrl,
+  readBoundedUpdateResponse,
+} from './update-archive-security.mjs';
+import {
   compareSemver,
   getCloudStatus,
   isValidSemver,
@@ -469,20 +475,28 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
 
       let lastZipErr = null;
       for (const zipUrl of candidateUrls) {
+        if (!isTrustedUpdateArchiveUrl(zipUrl, OFFICIAL_GITHUB_REPO)) {
+          lastZipErr = new Error('更新包 URL 不在可信 GitHub 仓库范围内');
+          continue;
+        }
         const stagingDir = join(DATA_DIR, `.update-staging-${Date.now()}`);
         const zipFile = join(stagingDir, 'bundle.zip');
         const extractDir = join(stagingDir, 'extracted');
         const backupDir = join(stagingDir, 'backup');
         try {
           mkdirSync(extractDir, { recursive: true });
-          const res = await fetch(zipUrl, {
-            method: 'GET',
+          const res = await fetchTrustedUpdateResponse(zipUrl, {
+            repository: OFFICIAL_GITHUB_REPO,
             signal: AbortSignal.timeout(25000),
           });
           if (!res.ok) {
             throw new Error(`下载更新包失败 (HTTP ${res.status})`);
           }
-          const buf = Buffer.from(await res.arrayBuffer());
+          const responseUrl = String(res.url || zipUrl);
+          if (!isTrustedUpdateResponseUrl(responseUrl)) {
+            throw new Error('更新包重定向目标不在可信 HTTPS 主机白名单内');
+          }
+          const buf = await readBoundedUpdateResponse(res);
           // 校验 ZIP 文件头魔数 ('PK') 与最小合理体积
           if (buf.length < 1024 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
             throw new Error('下载的更新包格式校验未通过');
