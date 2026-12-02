@@ -33,12 +33,12 @@
 ### Phase 2 — Source & Security Audit
 
 - [x] จัดทำ Static Review baseline: `docs/SOURCE-AUDIT-TH.md` (ยังไม่ใช่ผล audit เต็มรูปแบบ)
-- [ ] ตรวจ credential lifecycle และ secure storage ทุก platform
+- [x] ตรวจโครงสร้าง Vault/Keyring และกลไกเข้ารหัสเบื้องต้น (พบ scrypt + AES-256-GCM; ยังต้องทดสอบ lifecycle/permissions ทุก platform)
 - [ ] ตรวจ OAuth, token import/export และ account switching
-- [ ] ตรวจ localhost HTTP, Origin, CSRF, auth token และ remote binding
-- [ ] ตรวจ SSRF, path traversal, archive extraction และ updater integrity
+- [x] ตรวจ static flow เบื้องต้นของ Standalone HTTP (ยังต้อง integration test ทุก route และ reverse-proxy edge cases)
+- [x] ตรวจ static flow เบื้องต้นของ ZIP/Git updater และ URL allowlist; พบช่องว่างเรื่อง integrity/size/expanded archive limits ที่ต้องแก้
 - [ ] ตรวจ SQLite/WAL, transcript parsing, data isolation และ migration
-- [ ] จัดทำรายงานความเสี่ยงพร้อมไฟล์/บรรทัดและหลักฐานทดสอบ
+- [x] จัดทำ Static Audit รายงานความเสี่ยงใน `docs/SOURCE-AUDIT-TH.md`; dynamic test และ line-by-line verification ยังไม่เสร็จ
 
 ### Phase 3 — Thai Edition
 - [x] สำรวจโครงสร้าง locale และ fallback เบื้องต้น; ยืนยันจุดที่ต้องเพิ่มภาษาไทยใน Panel, settings normalization และ Standalone
@@ -58,7 +58,7 @@
 - [ ] ทดสอบติดตั้งใหม่, upgrade, rollback และรักษาข้อมูลเดิม
 - [ ] จัดทำ release artifacts, checksum และ release notes
 
-## สถานะปัจจุบัน (2026-12-03)\n\n- เพิ่ม README ภาษาไทยและปรับ README หลักให้ชี้ไปยัง Fork\n- เพิ่มเอกสาร Project Identity และ Static Source Audit\n- ยังไม่มีการแก้ไข Runtime Source Code, ยังไม่ได้ Clone/Build/Test และยังไม่มี CI result\n- ทำงานบน `work/thai-foundation`; ยังไม่ Merge เข้า `main`\n\n## เกณฑ์รับงาน
+## สถานะปัจจุบัน (2026-12-03)\n\n- เพิ่ม README ภาษาไทยและปรับ README หลักให้ชี้ไปยัง Fork\n- เพิ่มเอกสาร Project Identity และ Static Source Audit\n- ยังไม่มีการแก้ไข Runtime Source Code, ยังไม่ได้ Clone/Build/Test และยังไม่มี CI result\n- Static Security Review รอบเพิ่มเติมพบประเด็น ZIP integrity/size limits, archive expansion limits และ minimum Vault password 4 ตัวอักษร; บันทึกใน Source Audit แล้ว\n- ทำงานบน `work/thai-foundation`; ยังไม่ Merge เข้า `main`\n\n## เกณฑ์รับงาน
 
 แต่ละ phase ต้องมี:
 - รายการไฟล์และการเปลี่ยนแปลง
