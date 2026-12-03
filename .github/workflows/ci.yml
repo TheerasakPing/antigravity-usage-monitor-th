@@ -18,7 +18,7 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -33,11 +33,30 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run panel test suite
+      - name: Install Linux Secret Service test dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring libsecret-tools
+
+      - name: Run panel tests with native OS keyring integration required
         shell: bash
         env:
           ANTIGRAVITY_GEMINI_DIR: ${{ runner.temp }}/agy-test-gemini
-        run: node --test --test-concurrency=1 sidecars/panel/test/*.test.mjs
+          AGY_REQUIRE_NATIVE_KEYRING: '1'
+          AGY_TEST_KEYRING_PASSWORD: ci-only-keyring-password
+        run: |
+          if [[ "${RUNNER_OS}" == "Linux" ]]; then
+            dbus-run-session -- bash -lc '
+              set -euo pipefail
+              eval "$(printf "%s" "$AGY_TEST_KEYRING_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets)"
+              export AGY_REQUIRE_NATIVE_KEYRING=1
+              node --test --test-concurrency=1 sidecars/panel/test/*.test.mjs
+            '
+          else
+            node --test --test-concurrency=1 sidecars/panel/test/*.test.mjs
+          fi
 
       - name: Verify host-i18n packs
         shell: bash
