@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
+  fetchTrustedReleaseAssetDigest,
+  parseGitHubReleaseAssetDigest,
+  verifyUpdateArchiveSha256,
   fetchTrustedUpdateResponse,
   isTrustedUpdateArchiveUrl,
   isTrustedUpdateResponseUrl,
@@ -123,4 +127,143 @@ test('trusted archive fetch follows an approved GitHub asset redirect manually',
   assert.equal(calls.length, 2);
   assert.equal(calls[1].url, 'https://release-assets.githubusercontent.com/assets/plugin.zip');
   assert.equal(calls[1].options.redirect, 'manual');
+});
+import { buildZipBuffer } from '../scripts/pack-release-zip.mjs';
+import { validateUpdateZip } from '../backend/update-zip-validator.mjs';
+
+function makeZip(name = 'usage-monitor/plugin.json', data = Buffer.from('{"version":"9.9.9"}')) {
+  return buildZipBuffer([{ name, data }]);
+}
+
+test('ZIP validator accepts a normal release archive and reports expanded limits', () => {
+  const report = validateUpdateZip(makeZip());
+  assert.equal(report.entryCount, 1);
+  assert.equal(report.uncompressedBytes, Buffer.byteLength('{"version":"9.9.9"}'));
+  assert.equal(report.entries[0].path, 'usage-monitor/plugin.json');
+});
+
+test('ZIP validator rejects ZIP Slip paths including Windows separators and drive paths', () => {
+  for (const name of ['../outside.txt', 'usage-monitor/../../outside.txt', 'C:\\Windows\\evil.dll', 'CON.txt', 'bad-name.']) {
+    assert.throws(() => validateUpdateZip(makeZip(name)), /Unsafe update ZIP/);
+  }
+  const caseCollision = buildZipBuffer([
+    { name: 'Readme.txt', data: Buffer.from('a') },
+    { name: 'README.TXT', data: Buffer.from('b') },
+  ]);
+  assert.throws(() => validateUpdateZip(caseCollision), /case-colliding path/);
+  const fileDirectoryCollision = buildZipBuffer([
+    { name: 'folder', data: Buffer.from('file') },
+    { name: 'folder/child.txt', data: Buffer.from('child') },
+  ]);
+  assert.throws(() => validateUpdateZip(fileDirectoryCollision), /file\/directory path collision/);
+});
+
+test('ZIP validator rejects Unix symbolic-link entries before extraction', () => {
+  const zip = makeZip('usage-monitor/link');
+  const nameLength = zip.readUInt16LE(26);
+  const dataLength = zip.readUInt32LE(18);
+  const centralOffset = 30 + nameLength + dataLength;
+  zip.writeUInt32LE((0o120777 << 16) >>> 0, centralOffset + 38);
+  assert.throws(() => validateUpdateZip(zip), /symbolic link entry rejected/);
+});
+
+test('ZIP validator enforces entry count, expanded bytes, and compression ratio', () => {
+  const twoEntries = buildZipBuffer([
+    { name: 'a.txt', data: Buffer.from('a') },
+    { name: 'b.txt', data: Buffer.from('b') },
+  ]);
+  assert.throws(() => validateUpdateZip(twoEntries, { maxEntries: 1 }), /entry count limit/);
+  assert.throws(() => validateUpdateZip(makeZip(), { maxUncompressedBytes: 4 }), /total expanded size limit/);
+  assert.throws(
+    () => validateUpdateZip(makeZip('large.txt', Buffer.alloc(64 * 1024))),
+    /compression ratio limit/
+  );
+});
+
+test('ZIP validator rejects payloads whose CRC no longer matches the central directory', () => {
+  const zip = makeZip();
+  const nameLength = zip.readUInt16LE(26);
+  const dataLength = zip.readUInt32LE(18);
+  const centralOffset = 30 + nameLength + dataLength;
+  zip.writeUInt32LE(0, 14);
+  zip.writeUInt32LE(0, centralOffset + 16);
+  assert.throws(() => validateUpdateZip(zip), /CRC32 mismatch/);
+});
+
+
+test('release metadata binds the exact versioned asset to GitHub SHA-256', async () => {
+  const bytes = Buffer.from('signed-by-digest');
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const release = {
+    tag_name: 'v2.4.0',
+    draft: false,
+    prerelease: false,
+    assets: [{
+      name: 'usage-monitor.zip',
+      size: bytes.length,
+      digest: `sha256:${digest}`,
+      browser_download_url: 'https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/download/v2.4.0/usage-monitor.zip',
+    }],
+  };
+  assert.deepEqual(
+    parseGitHubReleaseAssetDigest(release, 'yuhuan-dev/antigravity-usage-monitor', '2.4.0'),
+    {
+      sha256: digest,
+      size: bytes.length,
+      url: release.assets[0].browser_download_url,
+    }
+  );
+  assert.equal(verifyUpdateArchiveSha256(bytes, `sha256:${digest}`), digest);
+  assert.throws(() => verifyUpdateArchiveSha256(Buffer.from('tampered'), digest), /does not match/);
+  assert.throws(
+    () => parseGitHubReleaseAssetDigest(release, 'yuhuan-dev/antigravity-usage-monitor', '2.3.9'),
+    /tag does not match/
+  );
+  assert.throws(
+    () => parseGitHubReleaseAssetDigest({ ...release, assets: [{ ...release.assets[0], digest: null }] }, 'yuhuan-dev/antigravity-usage-monitor', '2.4.0'),
+    /does not publish a SHA-256/
+  );
+});
+
+test('release digest fetch uses the exact GitHub API origin and rejects redirects', async () => {
+  const bytes = Buffer.from('asset');
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  let requested;
+  const release = {
+    tag_name: 'v2.4.0',
+    assets: [{
+      name: 'usage-monitor.zip',
+      size: bytes.length,
+      digest: `sha256:${digest}`,
+      browser_download_url: 'https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/download/v2.4.0/usage-monitor.zip',
+    }],
+  };
+  const result = await fetchTrustedReleaseAssetDigest(
+    'yuhuan-dev/antigravity-usage-monitor',
+    '2.4.0',
+    {
+      fetchImpl: async (url, options) => {
+        requested = { url, options };
+        return { ok: true, url, text: async () => JSON.stringify(release) };
+      },
+    }
+  );
+  assert.equal(result.sha256, digest);
+  assert.equal(requested.url, 'https://api.github.com/repos/yuhuan-dev/antigravity-usage-monitor/releases/latest');
+  assert.equal(requested.options.redirect, 'error');
+  await assert.rejects(
+    fetchTrustedReleaseAssetDigest('yuhuan-dev/antigravity-usage-monitor', '2.4.0', {
+      fetchImpl: async () => ({ ok: true, url: 'https://evil.example/release', text: async () => JSON.stringify(release) }),
+    }),
+    /trusted GitHub release metadata/
+  );
+});
+
+test('ZIP validator rejects Windows reparse-point entries before extraction', () => {
+  const zip = makeZip('usage-monitor/reparse');
+  const nameLength = zip.readUInt16LE(26);
+  const dataLength = zip.readUInt32LE(18);
+  const centralOffset = 30 + nameLength + dataLength;
+  zip.writeUInt32LE(0x0400, centralOffset + 38);
+  assert.throws(() => validateUpdateZip(zip), /Windows reparse-point entry rejected/);
 });

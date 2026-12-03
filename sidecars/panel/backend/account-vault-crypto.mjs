@@ -52,13 +52,13 @@ export function isMasterEncryptedVaultCredential(raw) {
 }
 
 function isPowerOfTwo(n) {
-  return Number.isInteger(n) && n >= 1024 && n <= 65536 && (n & (n - 1)) === 0;
+  return Number.isInteger(n) && n >= 16384 && n <= 32768 && (n & (n - 1)) === 0;
 }
 
 function deriveVaultKey(password, saltBuf, params = {}) {
   const N = isPowerOfTwo(params.N) ? params.N : VAULT_SCRYPT_N;
-  const r = Number.isInteger(params.r) && params.r >= 1 && params.r <= 16 ? params.r : VAULT_SCRYPT_R;
-  const p = Number.isInteger(params.p) && params.p >= 1 && params.p <= 8 ? params.p : VAULT_SCRYPT_P;
+  const r = Number.isInteger(params.r) && params.r === VAULT_SCRYPT_R ? params.r : VAULT_SCRYPT_R;
+  const p = Number.isInteger(params.p) && params.p >= 1 && params.p <= 2 ? params.p : VAULT_SCRYPT_P;
   return new Promise((resolve, reject) => {
     scrypt(
       Buffer.from(password, 'utf8'),
@@ -121,7 +121,11 @@ export async function createVaultSecurityMetadata(password) {
 }
 
 export async function verifyVaultPassword(password, security) {
-  if (!security?.enabled || typeof security.salt !== 'string' || typeof security.verifier !== 'string') {
+  if (
+    !security?.enabled ||
+    typeof security.salt !== 'string' || security.salt.length > 64 ||
+    typeof security.verifier !== 'string' || security.verifier.length > 512
+  ) {
     throw new Error('storeFailed');
   }
   const validPassword = normalizeVaultPassword(password);
@@ -129,7 +133,7 @@ export async function verifyVaultPassword(password, security) {
     throw new Error('wrongPassword');
   }
   const saltBuf = Buffer.from(security.salt, 'base64');
-  if (saltBuf.length < 16) {
+  if (saltBuf.length !== 16) {
     throw new Error('storeFailed');
   }
   const keyBuf = await deriveVaultKey(validPassword, saltBuf, security);

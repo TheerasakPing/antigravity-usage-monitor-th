@@ -2,7 +2,7 @@ name: Cross-Platform CI
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, 'release/**', 'work/**']
   pull_request:
     branches: [main]
   workflow_dispatch:

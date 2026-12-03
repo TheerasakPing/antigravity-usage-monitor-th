@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 /** Maximum compressed update archive accepted by the ZIP updater (100 MiB). */
 export const MAX_UPDATE_ARCHIVE_BYTES = 100 * 1024 * 1024;
 
@@ -132,4 +134,74 @@ export async function readBoundedUpdateResponse(response, maxBytes = MAX_UPDATE_
     reader.releaseLock?.();
   }
   return Buffer.concat(chunks, totalBytes);
+}
+
+/** Resolve the trusted SHA-256 digest published by GitHub for an exact release asset. */
+export function parseGitHubReleaseAssetDigest(release, repository, expectedVersion) {
+  if (!release || release.draft || release.prerelease || !Array.isArray(release.assets)) {
+    throw new Error('GitHub release metadata is not a published stable release');
+  }
+  const tag = String(release.tag_name || '').replace(/^v/i, '');
+  if (tag !== String(expectedVersion || '').replace(/^v/i, '')) {
+    throw new Error('GitHub release tag does not match the requested update version');
+  }
+  const asset = release.assets.find((item) => item?.name === 'usage-monitor.zip');
+  if (!asset || !Number.isSafeInteger(asset.size) || asset.size < 1) {
+    throw new Error('GitHub release ZIP asset metadata is missing');
+  }
+  const expectedUrl = `https://github.com/${repository}/releases/download/`;
+  if (typeof asset.browser_download_url !== 'string' || !asset.browser_download_url.startsWith(expectedUrl)) {
+    throw new Error('GitHub release ZIP asset URL is outside the trusted repository');
+  }
+  const match = /^sha256:([a-f0-9]{64})$/i.exec(String(asset.digest || ''));
+  if (!match) throw new Error('GitHub release does not publish a SHA-256 asset digest');
+  return Object.freeze({ sha256: match[1].toLowerCase(), size: asset.size, url: asset.browser_download_url });
+}
+
+/** Verify bytes against GitHub's SHA-256 release asset digest using constant-time comparison. */
+export function verifyUpdateArchiveSha256(buffer, expectedDigest) {
+  const expected = String(expectedDigest || '').trim().toLowerCase().replace(/^sha256:/, '');
+  if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error('Invalid trusted update SHA-256 digest');
+  const actual = createHash('sha256').update(buffer).digest();
+  const expectedBytes = Buffer.from(expected, 'hex');
+  if (!timingSafeEqual(actual, expectedBytes)) {
+    throw new Error('Update archive SHA-256 does not match the GitHub release digest');
+  }
+  return actual.toString('hex');
+}
+
+/** Fetch release metadata from the exact GitHub API endpoint; redirects are not followed. */
+export async function fetchTrustedReleaseAssetDigest(
+  repository,
+  expectedVersion,
+  { fetchImpl = fetch, signal } = {}
+) {
+  if (typeof repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
+    throw new TypeError('Invalid GitHub release repository');
+  }
+  const url = `https://api.github.com/repos/${repository}/releases/latest`;
+  const response = await fetchImpl(url, {
+    method: 'GET',
+    redirect: 'error',
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok || new URL(response.url || url).origin !== 'https://api.github.com') {
+    throw new Error('Unable to retrieve trusted GitHub release metadata');
+  }
+  const contentLength = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > 1024 * 1024) {
+    throw new Error('GitHub release metadata exceeds the allowed size');
+  }
+  const raw = await response.text();
+  if (Buffer.byteLength(raw, 'utf8') > 1024 * 1024) {
+    throw new Error('GitHub release metadata exceeds the allowed size');
+  }
+  let release;
+  try {
+    release = JSON.parse(raw);
+  } catch {
+    throw new Error('GitHub release metadata is not valid JSON');
+  }
+  return parseGitHubReleaseAssetDigest(release, repository, expectedVersion);
 }

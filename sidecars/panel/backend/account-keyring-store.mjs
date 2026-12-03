@@ -48,6 +48,7 @@ const MASTER_KEY_LEN = 32;
 const DARWIN_SECURITY_STDIN_MAX_RAW_BYTES = 1980;
 const UNSUPPORTED_PROBE_TTL_MS = 15_000;
 const MAX_CACHED_POSIX_ENTRIES = 16;
+const MAX_ACCOUNT_STORE_FILE_BYTES = 1024 * 1024;
 
 const KNOWN_STORE_ERRORS = new Set([
   'busy',
@@ -917,7 +918,11 @@ function assertSafeAccountFile(filePath, { existsFn = existsSync, lstatFn = lsta
   if (!filePath || !existsFn(filePath)) return false;
   if (typeof lstatFn === 'function') {
     const st = lstatFn(filePath);
-    if (!st || st.isDirectory?.() || st.isSymbolicLink?.()) {
+    if (
+      !st || st.isDirectory?.() || st.isSymbolicLink?.() ||
+      (typeof st.isFile === 'function' && !st.isFile()) ||
+      (Number.isFinite(st.size) && st.size > MAX_ACCOUNT_STORE_FILE_BYTES)
+    ) {
       throw new Error('storeFailed');
     }
   }

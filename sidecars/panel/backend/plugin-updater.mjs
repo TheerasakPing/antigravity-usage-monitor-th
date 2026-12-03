@@ -17,15 +17,13 @@
  */
 
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   CLOUD_CATALOG_URLS,
   CLOUD_SYNC_RETRY_COOLDOWN_MS,
   CLOUD_SYNC_TTL_MS,
   DATA_DIR,
-  DEFAULT_ARCHIVE_FALLBACK_URL,
-  DEFAULT_DOWNLOAD_URL,
   LEGACY_GITHUB_REPOS,
   LS_ADDR,
   OFFICIAL_GITHUB_REPO,
@@ -39,11 +37,18 @@ import {
   saveJson,
 } from './config.mjs';
 import {
+  fetchTrustedReleaseAssetDigest,
   fetchTrustedUpdateResponse,
   isTrustedUpdateArchiveUrl,
   isTrustedUpdateResponseUrl,
   readBoundedUpdateResponse,
+  verifyUpdateArchiveSha256,
 } from './update-archive-security.mjs';
+import { validateUpdateZip } from './update-zip-validator.mjs';
+import {
+  acquireUpdateFileLock,
+  applyUpdateDirectoryTransaction,
+} from './update-filesystem-transaction.mjs';
 import {
   compareSemver,
   getCloudStatus,
@@ -141,56 +146,6 @@ function locateExtractedPluginRoot(extractDir) {
   return null;
 }
 
-/**
- * `cpSync` 安全过滤函数：严格禁止覆盖 `.git`、`.data`、`node_modules`、`plan` 或临时更新目录。
- *
- * @param {string} srcPath
- * @returns {boolean}
- */
-function isSafeCopyPath(srcPath) {
-  const name = basename(String(srcPath || '')).toLowerCase();
-  if (
-    name === '.git' ||
-    name === '.data' ||
-    name === 'node_modules' ||
-    name === 'plan' ||
-    name.startsWith('.update-staging-')
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * 递归清理 `targetDir` 中在 `referenceDir` 已不存在的多余文件/目录（保护 `.git`/`.data`/`node_modules`/`plan`）。
- * 用于 ZIP 升级后清理旧版废弃源码文件，以及在覆盖中途异常回滚时清除半途写入的新增文件。
- *
- * @param {string} targetDir
- * @param {string} referenceDir
- */
-function pruneExtraneousFiles(targetDir, referenceDir) {
-  if (!existsSync(targetDir) || !existsSync(referenceDir)) return;
-  let names = [];
-  try {
-    names = readdirSync(targetDir);
-  } catch {
-    return;
-  }
-  for (const name of names) {
-    const targetChild = join(targetDir, name);
-    if (!isSafeCopyPath(targetChild)) continue;
-    const refChild = join(referenceDir, name);
-    if (!existsSync(refChild)) {
-      try {
-        rmSync(targetChild, { recursive: true, force: true });
-      } catch {
-        // 忽略单项删除异常
-      }
-    } else {
-      pruneExtraneousFiles(targetChild, refChild);
-    }
-  }
-}
 
 /**
  * 若本地 Git 仓库的 `origin` 仍指向已迁移的旧官方仓库地址，返回同协议的新官方仓库地址；
@@ -266,7 +221,23 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
     const normalizedRoot = PLUGIN_ROOT.replace(/\\/g, '/').toLowerCase();
     const isInstalledPluginDir = normalizedRoot.includes('/.gemini/config/plugins/');
 
+    let updateFileLock = null;
     try {
+      // The lightweight vm test harness strips ESM imports; production always links this helper.
+      updateFileLock = typeof acquireUpdateFileLock === 'function'
+        ? acquireUpdateFileLock(join(DATA_DIR, '.plugin-update.lock'))
+        : { release() {} };
+      if (!updateFileLock) {
+        return {
+          ok: false,
+          skipped: true,
+          reason: 'update_in_progress',
+          previousVersion,
+          currentVersion: previousVersion,
+          message: 'Another process is already applying an update',
+          updatedAtMs: Date.now(),
+        };
+      }
       if (hasGit) {
         // 0. 开发仓库（非 ~/.gemini/config/plugins/）一律禁止后台自动更新
         if (isAuto && !isInstalledPluginDir) {
@@ -468,10 +439,15 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
         return result;
       }
 
-      const candidateUrls = [
-        cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
-        cloudSyncState.archiveFallbackUrl || DEFAULT_ARCHIVE_FALLBACK_URL,
-      ].filter(Boolean);
+      // Fail closed: only install the exact release asset whose SHA-256 digest
+      // is published by GitHub's trusted release API. Source archives have no
+      // independently authenticated digest and are deliberately not fallback inputs.
+      const releaseAsset = await fetchTrustedReleaseAssetDigest(
+        OFFICIAL_GITHUB_REPO,
+        targetVersion,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      const candidateUrls = [releaseAsset.url];
 
       let lastZipErr = null;
       for (const zipUrl of candidateUrls) {
@@ -497,11 +473,19 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
             throw new Error('更新包重定向目标不在可信 HTTPS 主机白名单内');
           }
           const buf = await readBoundedUpdateResponse(res);
+          if (buf.length !== releaseAsset.size) {
+            throw new Error('Update archive byte length does not match GitHub release metadata');
+          }
+          verifyUpdateArchiveSha256(buf, releaseAsset.sha256);
           // 校验 ZIP 文件头魔数 ('PK') 与最小合理体积
           if (buf.length < 1024 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
             throw new Error('下载的更新包格式校验未通过');
           }
-          writeFileSync(zipFile, buf);
+          const zipAudit = validateUpdateZip(buf);
+          if (!zipAudit.entryCount) {
+            throw new Error('Update ZIP contains no entries');
+          }
+          writeFileSync(zipFile, buf, { flag: 'wx', mode: 0o600 });
 
           if (process.platform === 'win32') {
             await runExecFile('powershell.exe', [
@@ -538,41 +522,15 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
               `下载包版本 (v${extractedVer || '未知'}) 不高于当前已安装版本 (v${previousVersion})，已拒绝降级覆盖`
             );
           }
-          if (
-            zipUrl !== candidateUrls[candidateUrls.length - 1] &&
-            compareSemver(targetVersion, extractedVer) > 0
-          ) {
-            throw new Error(
-              `Release 压缩包版本 (v${extractedVer}) 尚未同步至 v${targetVersion}，切换至主干归档源`
-            );
-          }
-
           // 覆盖前先对解压目录执行 JS 语法预检，防止损坏代码覆盖现有安装
           await verifyPluginJsSyntax(extractedRoot);
 
-          // 备份当前插件根目录关键文件，覆盖后清理已废弃旧文件；若覆盖途中异常则完整回滚并移除残留新文件
-          mkdirSync(backupDir, { recursive: true });
-          cpSync(PLUGIN_ROOT, backupDir, { recursive: true, force: true, filter: isSafeCopyPath });
-          try {
-            cpSync(extractedRoot, PLUGIN_ROOT, {
-              recursive: true,
-              force: true,
-              filter: isSafeCopyPath,
-            });
-            pruneExtraneousFiles(PLUGIN_ROOT, extractedRoot);
-          } catch (copyErr) {
-            try {
-              cpSync(backupDir, PLUGIN_ROOT, {
-                recursive: true,
-                force: true,
-                filter: isSafeCopyPath,
-              });
-              pruneExtraneousFiles(PLUGIN_ROOT, backupDir);
-            } catch {
-              // 忽略回滚二级异常
-            }
-            throw copyErr;
-          }
+          // Snapshot, apply and rollback on the real filesystem; symlinked install paths fail closed.
+          applyUpdateDirectoryTransaction({
+            sourceDir: extractedRoot,
+            targetDir: PLUGIN_ROOT,
+            backupDir,
+          });
 
           try {
             rmSync(stagingDir, { recursive: true, force: true });
@@ -618,6 +576,7 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
       pluginUpdateState.lastResult = result;
       return result;
     } finally {
+      updateFileLock?.release();
       pluginUpdateState.isUpdating = false;
       pluginUpdateState.inFlightIsAuto = false;
       pluginUpdateState.inFlight = null;

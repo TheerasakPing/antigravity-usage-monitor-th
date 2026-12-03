@@ -25,6 +25,10 @@ const AUTH_COOKIE_NAME = 'ag_um_token';
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
 /**
@@ -72,6 +76,11 @@ function deriveCookieValue(secret) {
   return createHmac('sha256', 'ag-usage-monitor-standalone-cookie-v1')
     .update(secret, 'utf8')
     .digest('hex');
+}
+
+function buildAuthCookie(req, cookieValue) {
+  const secure = Boolean(req?.socket?.encrypted);
+  return `${AUTH_COOKIE_NAME}=${cookieValue}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`;
 }
 
 function parseCookies(cookieHeader) {
@@ -595,7 +604,7 @@ export function createStandaloneWebServer(options = {}) {
         }
         res.writeHead(303, {
           Location: '/',
-          'Set-Cookie': `${AUTH_COOKIE_NAME}=${expectedCookieVal}; HttpOnly; SameSite=Strict; Path=/`,
+          'Set-Cookie': buildAuthCookie(req, expectedCookieVal),
           ...NO_STORE_HEADERS,
         });
         res.end();
@@ -628,7 +637,7 @@ export function createStandaloneWebServer(options = {}) {
         const redirectTarget = cleanSearch ? `/?${cleanSearch}` : '/';
         res.writeHead(302, {
           Location: redirectTarget,
-          'Set-Cookie': `${AUTH_COOKIE_NAME}=${expectedCookieVal}; HttpOnly; SameSite=Strict; Path=/`,
+          'Set-Cookie': buildAuthCookie(req, expectedCookieVal),
           ...NO_STORE_HEADERS,
         });
         res.end();
