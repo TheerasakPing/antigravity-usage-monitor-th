@@ -4,6 +4,11 @@
 
 export const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
   Object.freeze({
+    locale: 'th-TH',
+    nativeName: 'ไทย',
+    prefixes: Object.freeze(['th']),
+  }),
+  Object.freeze({
     locale: 'zh-CN',
     nativeName: '简体中文',
     prefixes: Object.freeze(['zh']),
@@ -255,10 +260,10 @@ export const DEFAULT_POPOVER_WIDTH = 580;
  * 将任意 BCP-47 / POSIX 语言标签映射到 `SUPPORTED_LOCALES` 中的受支持界面 Locale。
  *
  * @param {unknown} rawTag
- * @param {string} [fallback='en-US']
+ * @param {string} [fallback='th-TH']
  * @returns {string}
  */
-export function resolveLocaleFromLanguageTag(rawTag, fallback = 'en-US') {
+export function resolveLocaleFromLanguageTag(rawTag, fallback = 'th-TH') {
   const clean = String(rawTag ?? '')
     .trim()
     .replace(/_/g, '-')
@@ -277,18 +282,18 @@ export function resolveLocaleFromLanguageTag(rawTag, fallback = 'en-US') {
 }
 
 /**
- * 归一化界面语言枚举（默认 `'auto'`，或 `SUPPORTED_LOCALES` 中任一受支持语言）。
+ * 归一化界面语言枚举（显式选择可为 `'auto'`；空值、缺省值和新安装默认使用 `th-TH`）。
  *
  * @param {unknown} lang
  * @returns {string}
  */
 export function normalizeLanguageSetting(lang) {
   const raw = String(lang ?? '').trim();
-  if (!raw) return 'auto';
+  if (!raw) return 'th-TH';
   const lower = raw.toLowerCase().replace(/_/g, '-');
   if (lower === 'auto' || lower === 'system') return 'auto';
   const resolved = resolveLocaleFromLanguageTag(lower, /** @type {any} */ (''));
-  return resolved || 'auto';
+  return resolved || 'th-TH';
 }
 
 /**

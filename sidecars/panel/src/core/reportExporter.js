@@ -41,19 +41,31 @@ function resolveExportLocale(locale) {
   return getEffectiveLocale();
 }
 
-function formatExportDateTime(ms, includeSeconds = true) {
+function formatExportDateTime(ms, includeSeconds = true, locale = getEffectiveLocale()) {
   const n = Number(ms);
   if (!(n > 0) || !Number.isFinite(n)) return '';
   const d = new Date(n);
+  if (locale === 'th-TH') {
+    return new Intl.DateTimeFormat('th-TH-u-ca-buddhist', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', ...(includeSeconds ? { second: '2-digit' } : {}),
+      hourCycle: 'h23',
+    }).format(d);
+  }
   const pad = (v) => String(v).padStart(2, '0');
   const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return includeSeconds ? `${base}:${pad(d.getSeconds())}` : base;
 }
 
-function formatExportDate(ms) {
+function formatExportDate(ms, locale = getEffectiveLocale()) {
   const n = Number(ms);
   if (!(n > 0) || !Number.isFinite(n)) return '';
   const d = new Date(n);
+  if (locale === 'th-TH') {
+    return new Intl.DateTimeFormat('th-TH-u-ca-buddhist', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(d);
+  }
   const pad = (v) => String(v).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -187,11 +199,11 @@ function formatStepAgentLabel(st, exportLocale) {
   return tr('report.agentMain');
 }
 
-function formatTrendWindowLabel(slot, isHourly) {
+function formatTrendWindowLabel(slot, isHourly, locale) {
   if (Number(slot?.startMs) > 0) {
     return isHourly
-      ? formatExportDateTime(slot.startMs, false)
-      : formatExportDate(slot.startMs);
+      ? formatExportDateTime(slot.startMs, false, locale)
+      : formatExportDate(slot.startMs, locale);
   }
   return String(slot?.fullLabel || slot?.label || '');
 }
@@ -591,7 +603,7 @@ export function buildStepsXlsx(steps, { displaySettings = {}, locale } = {}) {
       tone,
       values: [
         stepNum,
-        formatExportDateTime(st.createdAtMs, true),
+        formatExportDateTime(st.createdAtMs, true, exportLocale),
         formatStepAgentLabel(st, exportLocale),
         mInfo.text || '—',
         typeLabel,
@@ -1008,7 +1020,7 @@ export function buildConsumptionXlsx(
 
   const overviewRows = [
     [tr('report.ovTimeRange'), { value: rangeLabel, type: 'text_right' }, spanNote],
-    [tr('report.ovExportedAt'), { value: formatExportDateTime(nowMs, true), type: 'text_right' }, ''],
+    [tr('report.ovExportedAt'), { value: formatExportDateTime(nowMs, true, exportLocale), type: 'text_right' }, ''],
     [tr('report.ovTotalCalls'), { value: accCalls, type: 'int' }, tr('report.ovTotalCallsNote')],
     [tr('report.colTotalTokens'), { value: accTotal, type: 'int' }, tr('report.ovTotalTokensNote')],
     [tr('report.ovFreshInputTokens'), { value: accIn, type: 'int' }, tr('report.ovFreshInputNote')],
@@ -1325,7 +1337,7 @@ export function buildConsumptionXlsx(
           ? tr('report.granHourly')
           : tr('report.granDaily');
       return [
-        formatTrendWindowLabel(slot, isHourly),
+        formatTrendWindowLabel(slot, isHourly, exportLocale),
         granLabel,
         calls,
         inTok,

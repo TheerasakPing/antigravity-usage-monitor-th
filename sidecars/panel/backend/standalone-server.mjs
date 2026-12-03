@@ -98,6 +98,15 @@ function extractBearerToken(authHeader) {
 }
 
 export const STANDALONE_LOCALE_COPY = Object.freeze({
+  'th-TH': {
+    htmlLang: 'th-TH',
+    title: 'ตัวตรวจสอบการใช้งานและความเร็ว',
+    authTitle: 'ตัวตรวจสอบการใช้งานและความเร็ว · ยืนยันการเข้าถึง',
+    desc: 'เปิดการป้องกันด้วยโทเค็นสำหรับตัวตรวจสอบแบบ Standalone แล้ว ป้อนโทเค็นเพื่อดำเนินการต่อ',
+    err: 'โทเค็นไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง',
+    placeholder: 'ป้อนรหัสลับสำหรับ --token',
+    submit: 'ยืนยันและเปิดหน้าตรวจสอบ',
+  },
   'zh-CN': {
     htmlLang: 'zh-CN',
     title: '用量监控',
@@ -181,11 +190,11 @@ export const STANDALONE_LOCALE_COPY = Object.freeze({
   },
 });
 
-export function resolveStandaloneRequestLocale(req, settingsLanguage = 'auto') {
+export function resolveStandaloneRequestLocale(req, settingsLanguage = 'th-TH') {
   const normalized = normalizeLanguageSetting(settingsLanguage);
   if (normalized !== 'auto') return normalized;
   const rawHeader = String(req?.headers?.['accept-language'] || '').trim();
-  if (!rawHeader) return 'zh-CN';
+  if (!rawHeader) return 'th-TH';
   let bestTag = '';
   let bestQ = -1;
   for (const part of rawHeader.split(',')) {
@@ -205,20 +214,20 @@ export function resolveStandaloneRequestLocale(req, settingsLanguage = 'auto') {
       bestTag = tag;
     }
   }
-  if (!bestTag) return 'zh-CN';
-  return resolveLocaleFromLanguageTag(bestTag, 'en-US');
+  if (!bestTag) return 'th-TH';
+  return resolveLocaleFromLanguageTag(bestTag, 'th-TH');
 }
 
-export function localizeStandaloneIndexHtml(html, locale = 'zh-CN') {
+export function localizeStandaloneIndexHtml(html, locale = 'th-TH') {
   if (typeof html !== 'string' || locale === 'zh-CN') return html;
-  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['en-US'];
+  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['th-TH'];
   return html
     .replace('<html lang="zh-CN">', `<html lang="${copy.htmlLang}">`)
     .replace('<title>用量监控</title>', `<title>${copy.title}</title>`);
 }
 
-function renderTokenLoginHtml(hasError = false, locale = 'zh-CN') {
-  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['zh-CN'];
+function renderTokenLoginHtml(hasError = false, locale = 'th-TH') {
+  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['th-TH'];
   const htmlLang = copy.htmlLang;
   const pageTitle = copy.authTitle;
   const descText = copy.desc;

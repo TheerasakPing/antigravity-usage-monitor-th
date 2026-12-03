@@ -48,7 +48,7 @@ test('browser login accepts its loopback callback once and saves the verified ac
     const response = await fetch(callbackUrl(session, { code: 'synthetic-code' }));
     const page = await response.text();
     assert.equal(response.status, 200);
-    assert.match(page, /账号已添加/);
+    assert.match(page, /เพิ่มบัญชีแล้ว/);
     assert.equal(page.includes('synthetic-code'), false);
     assert.equal(page.includes('synthetic-private'), false);
     assert.deepEqual(saved, ['verified@example.com']);

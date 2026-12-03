@@ -42,11 +42,17 @@
 - [ ] ตรวจ SQLite/WAL, transcript parsing, data isolation และ migration
 - [x] จัดทำ Static Audit รายงานความเสี่ยงใน `docs/SOURCE-AUDIT-TH.md`; dynamic test และ line-by-line verification ยังไม่เสร็จ
 
-### Phase 3 — Thai Edition
-- [x] สำรวจโครงสร้าง locale และ fallback เบื้องต้น; ยืนยันจุดที่ต้องเพิ่มภาษาไทยใน Panel, settings normalization และ Standalone
-- [ ] เพิ่มภาษาไทยให้ Panel, Standalone Web, CLI และข้อความแจ้งเตือน
-- [ ] ตรวจรูปแบบวันที่ เวลา ตัวเลข สกุลเงิน และ timezone
-- [ ] เพิ่มเอกสารติดตั้ง/ใช้งานภาษาไทย
+### Phase 3 — Thai-first Edition
+- [x] เพิ่ม locale `th-TH` ใน shared registry และ Panel dictionary registry
+- [x] ตั้ง fresh-install default เป็น `th-TH` โดยรักษาค่าภาษาที่ผู้ใช้เดิมเลือกไว้ (`en-US`, `auto` ฯลฯ)
+- [x] แปล Panel dictionary ครบ 1,312/1,312 keys พร้อมตรวจ placeholder parity
+- [x] เพิ่มภาษาไทยใน Standalone login, OAuth callback และ CLI status line
+- [x] ตั้ง THB เป็นสกุลเงินอัตโนมัติเมื่อเลือกภาษาไทย
+- [x] ใช้พุทธศักราชในวันที่ของ Panel และ Export
+- [x] จัดทำ `docs/THAI-LOCALIZATION-PLAN-TH.md` พร้อมระบุขอบเขตและงานค้าง
+- [ ] สร้าง Host UI Thai pack ให้ครบ exact entries และ dynamic patterns ก่อนเปิดให้เลือก
+- [ ] Audit hard-coded UI strings, aria-label, tooltip, notifications และ backend errors
+- [ ] ตรวจฟอนต์ไทย/การตัดบรรทัด/ความกว้าง Terminal และ Export บน macOS, Windows, Linux
 
 ### Phase 4 — Product Improvements
 - [ ] ปรับ UX ของ Overview, Quota, Usage Analytics และ Call Details
@@ -67,8 +73,10 @@
 - เพิ่ม README ภาษาไทย, Project Identity, Static Source Audit และ Security Test Plan
 - เพิ่ม ZIP updater URL/redirect allowlist และ stream download cap 100 MiB พร้อม unit tests 7 กรณี
 - Baseline เดิมมี 432 ผ่าน, 1 ไม่ผ่านจากเอกสาร parity ที่ไม่ครบ; ปรับ guard ให้ตรวจเมื่อเอกสาร engineering ครบชุด
-- ผลหลังแก้: `npm test` 440 ผ่าน, 0 ไม่ผ่าน, 5 ข้าม; `npm run build` ผ่าน; Host-i18n `--check` ผ่าน 6 locale packs
-- ยังไม่ทำ checksum/signature verification, expanded ZIP limits, malicious extraction tests และ Windows/Linux runtime tests
+- ZIP updater hardening: URL/redirect allowlist และ stream download cap 100 MiB; checksum/signature และ expanded ZIP limits ยังเป็นงานค้าง
+- Thai-first Panel: dictionary 1,312/1,312 keys; fresh-install default `th-TH`; Standalone, OAuth callback, CLI, THB และพุทธศักราชมี regression tests
+- ผลทดสอบ Thai-first รอบล่าสุด: `npm test` 445 ผ่าน, 0 ไม่ผ่าน, 5 ข้าม; `npm run build` ผ่าน; Host-i18n `--check` ผ่าน 6 locale packs เดิม
+- Host UI Thai pack ยังไม่ถูกสร้าง เพราะต้องแปล catalog เต็มชุดก่อนเปิดใช้; hard-coded UI audit และ cross-OS runtime verification ยังไม่เสร็จ
 - ยังไม่เปิด PR/CI matrix และยังไม่ Merge เข้า `main`
 
 ## เกณฑ์รับงาน

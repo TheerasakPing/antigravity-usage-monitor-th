@@ -87,6 +87,12 @@ export async function openGoogleAccountBrowser(
 }
 
 export const LOGIN_CALLBACK_COPY = Object.freeze({
+  'th-TH': {
+    htmlLang: 'th-TH',
+    okTitle: 'เพิ่มบัญชีแล้ว',
+    failTitle: 'เข้าสู่ระบบไม่สำเร็จ',
+    detail: 'กลับไปที่หน้าบัญชี Antigravity ได้เลย คุณสามารถปิดแท็บเบราว์เซอร์นี้ได้',
+  },
   'zh-CN': {
     htmlLang: 'zh-CN',
     okTitle: '账号已添加',
@@ -144,7 +150,7 @@ export const LOGIN_CALLBACK_COPY = Object.freeze({
 });
 
 function loginCallbackPage(language, success) {
-  const copy = LOGIN_CALLBACK_COPY[language] || LOGIN_CALLBACK_COPY['zh-CN'];
+  const copy = LOGIN_CALLBACK_COPY[language] || LOGIN_CALLBACK_COPY['th-TH'];
   const title = success ? copy.okTitle : copy.failTitle;
   const detail = copy.detail;
   return `<!doctype html><html lang="${copy.htmlLang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>body{font:16px system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:24px;line-height:1.6}h1{font-size:24px}</style><h1>${title}</h1><p>${detail}</p></html>`;
@@ -193,7 +199,7 @@ export function createAccountLoginController({
     return snapshot();
   }
 
-  async function start(onCredential, language = 'zh-CN') {
+  async function start(onCredential, language = 'th-TH') {
     if (starting) return starting;
     if (current && ['waiting', 'exchanging', 'saving'].includes(current.status)) return snapshot();
     starting = prepare(onCredential, language).finally(() => { starting = null; });

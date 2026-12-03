@@ -252,6 +252,18 @@ function formatLocalizedDayDate(dateObj, locale, includeYear) {
   const y = dateObj.getFullYear();
   const m = dateObj.getMonth() + 1;
   const d = dateObj.getDate();
+  if (locale === 'th-TH') {
+    try {
+      return new Intl.DateTimeFormat('th-TH-u-ca-buddhist', {
+        day: 'numeric',
+        month: 'short',
+        ...(includeYear ? { year: 'numeric' } : {}),
+        timeZone: 'UTC',
+      }).format(new Date(Date.UTC(y, m - 1, d)));
+    } catch {
+      return includeYear ? `${d}/${m}/${y + 543}` : `${d}/${m}`;
+    }
+  }
   if (locale === 'zh-CN' || locale === 'zh-TW' || locale === 'ja-JP') {
     return includeYear ? `${y}年${m}月${d}日` : `${m}月${d}日`;
   }

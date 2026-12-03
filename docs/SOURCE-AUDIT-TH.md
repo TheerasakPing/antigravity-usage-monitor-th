@@ -141,3 +141,14 @@ Source: `standalone-server.mjs`
 - ยังไม่ได้ทดสอบ malicious ZIP extraction บน Windows/.NET และ Unix/macOS แยกแพลตฟอร์ม
 - ยังไม่มี end-to-end ZIP update test ที่จำลอง backup/copy/rollback ด้วย filesystem จริง
 - ยังไม่ใช่ Security Certification หรือผล Pentest
+
+## 8. Thai-first localization implementation — 2026-12-03
+
+- เพิ่ม locale `th-TH` ใน shared locale registry และ Panel dictionary registry
+- ตั้งค่า fresh install เป็น `th-TH`; ค่า language ที่มีอยู่เดิม เช่น `en-US` และ `auto` ยังคงถูกเคารพ
+- เพิ่ม Panel dictionary ภาษาไทยครบ 1,312/1,312 keys โดยคง placeholders ให้ตรงกับ `en-US`; regression guard ยืนยันว่าไม่มี key ที่ตกหล่น
+- เพิ่ม Thai copy สำหรับ Standalone token login, OAuth callback และ CLI status line
+- เพิ่ม default currency mapping `th-TH` → `THB`
+- เพิ่มการจัดรูปแบบวันที่ภาษาไทยด้วยพุทธศักราชใน Panel และ Export
+- เพิ่ม regression tests ครอบคลุม first-run default, locale aliases, dictionary parity, login, Standalone, CLI, THB และปี พ.ศ.
+- **ยังไม่ถือว่าทั้งผลิตภัณฑ์แปลครบ:** Host UI ใช้ `host-i18n` catalog แยกต่างหากและยังไม่มี Thai pack เต็มชุด; ยังต้องตรวจ hard-coded strings, accessibility copy, notification และ runtime แยก OS

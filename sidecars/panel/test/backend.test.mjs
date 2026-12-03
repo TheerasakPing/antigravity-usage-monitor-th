@@ -1104,10 +1104,10 @@ test('saving preferences sends the same legacy values normalized by the backend'
 });
 
 test('preferences schema defaults match pre-refactor UI, migrate legacy none slots, and support reset & cache rebuild', async () => {
-  // 1. Default schema matches v1.5.3 out-of-box UI (language='auto', modernUi=true)
+  // 1. Default schema uses Thai for fresh installs (language='th-TH', modernUi=true)
   const hDefault = backendHarness({});
   const def = hDefault.loadSettings();
-  assert.equal(def.language, 'auto');
+  assert.equal(def.language, 'th-TH');
   assert.equal(def.themeAccent, 'host');
   assert.equal(def.fontScale, 'md');
   assert.equal(def.modernUi, true);
@@ -1218,7 +1218,7 @@ test('preferences schema defaults match pre-refactor UI, migrate legacy none slo
   // 6. executeResetSettingsAction restores full defaults cleanly
   const resetRes = hDefault.executeResetSettingsAction();
   assert.equal(resetRes.ok, true);
-  assert.equal(resetRes.updated.language, 'auto');
+  assert.equal(resetRes.updated.language, 'th-TH');
   assert.equal(resetRes.updated.modernUi, true);
   assert.equal(resetRes.updated.themeAccent, 'host');
   assert.equal(resetRes.updated.contextAgentMode, 'main');

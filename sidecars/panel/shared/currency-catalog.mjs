@@ -13,6 +13,7 @@ import { resolveLocaleFromLanguageTag } from './settings-normalization.mjs';
 export const DEFAULT_DISPLAY_CURRENCY = 'auto';
 
 export const LOCALE_DEFAULT_CURRENCY = Object.freeze({
+  'th-TH': 'THB',
   'zh-CN': 'CNY',
   'zh-TW': 'TWD',
   'en-US': 'USD',
@@ -90,12 +91,12 @@ export function normalizeDisplayCurrency(raw) {
  * @param {unknown} locale
  * @returns {string}
  */
-export function resolveEffectiveCurrency(displayCurrency, locale = 'zh-CN') {
+export function resolveEffectiveCurrency(displayCurrency, locale = 'th-TH') {
   const normalized = normalizeDisplayCurrency(displayCurrency);
   if (normalized !== DEFAULT_DISPLAY_CURRENCY) {
     return normalized;
   }
-  const resolvedLocale = resolveLocaleFromLanguageTag(locale, 'zh-CN');
+  const resolvedLocale = resolveLocaleFromLanguageTag(locale, 'th-TH');
   return LOCALE_DEFAULT_CURRENCY[resolvedLocale] || 'USD';
 }
 
@@ -169,7 +170,7 @@ export function formatFxRateValue(rate, zeroDecimal = false) {
  */
 export function formatConvertedApprox(
   usdAmount,
-  { displayCurrency = DEFAULT_DISPLAY_CURRENCY, locale = 'zh-CN', fxStatus = null, rateOverride = null } = {}
+  { displayCurrency = DEFAULT_DISPLAY_CURRENCY, locale = 'th-TH', fxStatus = null, rateOverride = null } = {}
 ) {
   const code = resolveEffectiveCurrency(displayCurrency, locale);
   if (code === 'USD') return '';
