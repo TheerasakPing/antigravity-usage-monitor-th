@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createPublicKey, timingSafeEqual, verify as verifySignature } from 'node:crypto';
 
 /** Maximum compressed update archive accepted by the ZIP updater (100 MiB). */
 export const MAX_UPDATE_ARCHIVE_BYTES = 100 * 1024 * 1024;
@@ -168,6 +168,40 @@ export function verifyUpdateArchiveSha256(buffer, expectedDigest) {
     throw new Error('Update archive SHA-256 does not match the GitHub release digest');
   }
   return actual.toString('hex');
+}
+
+/** Verify a detached Ed25519 release signature against an explicitly trusted public key. */
+export function verifyUpdateArchiveEd25519Signature(buffer, signature, publicKey) {
+  if (!Buffer.isBuffer(buffer)) throw new TypeError('Update archive must be a Buffer');
+  let signatureBytes;
+  if (Buffer.isBuffer(signature)) {
+    signatureBytes = signature;
+  } else {
+    const encoded = String(signature || '').trim();
+    if (!encoded || encoded.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      throw new Error('Invalid Ed25519 release signature encoding');
+    }
+    signatureBytes = Buffer.from(encoded, 'base64');
+    if (signatureBytes.toString('base64') !== encoded) {
+      throw new Error('Non-canonical Ed25519 release signature encoding');
+    }
+  }
+  if (signatureBytes.length !== 64) throw new Error('Invalid Ed25519 release signature length');
+  let key;
+  try {
+    key = publicKey?.type === 'public' && publicKey.asymmetricKeyType
+      ? publicKey
+      : createPublicKey(publicKey);
+  } catch {
+    throw new Error('Invalid trusted Ed25519 release public key');
+  }
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error('Release signing key must use Ed25519');
+  }
+  if (!verifySignature(null, buffer, key, signatureBytes)) {
+    throw new Error('Update archive Ed25519 signature verification failed');
+  }
+  return true;
 }
 
 /** Fetch release metadata from the exact GitHub API endpoint; redirects are not followed. */

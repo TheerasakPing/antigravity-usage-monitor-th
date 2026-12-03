@@ -37,7 +37,7 @@
 5. SHA-256 ของ ZIP ต้องตรงกับ `digest` ที่ GitHub API เผยแพร่
 6. หากไม่มี digest, tag ไม่ตรง หรือ checksum ไม่ตรง จะหยุดการอัปเดตทันที
 
-**ขอบเขต:** ขณะนี้ตรวจ SHA-256 checksum จาก GitHub Release API ผ่าน HTTPS ยังไม่ได้ตรวจ detached cryptographic signature เช่น Sigstore/minisign/GPG จึงไม่ควรเรียกขั้นตอนนี้ว่า digital-signature verification
+**ขอบเขตและสถานะลายเซ็น:** เพิ่มตัวตรวจ Detached Ed25519 Signature (`verifyUpdateArchiveEd25519Signature`) พร้อมทดสอบลายเซ็นถูกต้อง, ไฟล์ถูกแก้, key ผิด, key ไม่ใช่ Ed25519 และ signature ผิดรูปแบบแล้ว แต่ยังไม่ได้ผูกเป็น gate ของตัวอัปเดตจริง เพราะ upstream Release `v1.5.8` เผยแพร่เพียง `usage-monitor.zip` และ `usage-monitor.zip.sha256` ไม่มี `.sig`/public-key trust anchor ที่ตรวจสอบได้ จึงยังคงบังคับ SHA-256 และไม่อ้างว่าตรวจลายเซ็น Release จริงแล้ว การเปิดใช้ signature gate ต้องมีผู้ลงนามและ public key ที่ pin ใน source ก่อน
 
 ## 4. Filesystem Update Transaction
 
@@ -57,6 +57,8 @@
 - WSL2 เชื่อมต่อ Windows Credential Manager
 - Vault/fallback file เขียนแบบ temporary file + atomic rename และกำหนด permission `0600`; directory ใช้ `0700` เมื่อระบบรองรับ
 - ปฏิเสธ symlink, directory, special file และไฟล์ store ที่ใหญ่กว่า 1 MiB
+- เพิ่ม `os-keyring-integration.test.mjs`: ทดสอบ macOS Keychain และ Linux Secret Service ด้วย service/account ชั่วคราว; ทดสอบ Windows Credential Manager ผ่าน application credential-switch path และ target เฉพาะ CI
+- Linux CI ติดตั้ง D-Bus + GNOME Keyring และบังคับ `AGY_REQUIRE_NATIVE_KEYRING=1`; Windows CI สร้าง/อ่าน/ลบ Credential Manager entry ชั่วคราว โดยไม่แตะ credential จริงของผู้ใช้
 - จำกัด KDF metadata ให้ใช้ salt 16 bytes และพารามิเตอร์ scrypt ที่รองรับ เพื่อป้องกันการ downgrade และ resource exhaustion
 
 ## 6. Standalone HTTP
@@ -65,6 +67,8 @@
 - ตรวจ Host/Origin และป้องกัน DNS rebinding / cross-origin POST
 - รองรับ token cookie แบบ HttpOnly + SameSite=Strict และ Bearer authentication
 - จำกัด JSON request body ที่ 1 MiB และหน้า login ที่ 16 KiB
+- Query token ใช้ได้เฉพาะ GET หน้า `/` หรือ `/index.html`; API และ static assets ไม่รับ token ผ่าน URL
+- กำหนด header timeout 15 วินาที, request timeout 30 วินาที, keep-alive 5 วินาที และสูงสุด 100 requests ต่อ socket
 - เพิ่ม `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Resource-Policy` และ `Permissions-Policy`
 - ทุก response สำคัญใช้ no-store cache policy
 
@@ -77,8 +81,10 @@
 - ZIP validator ผ่าน: 81 entries, expanded size 5,217,153 bytes, maximum compression ratio 11.50:1
 - System extractor `unzip -tq` ผ่าน: `No errors detected in compressed data`
 
-ชุดทดสอบที่เพิ่มครอบคลุม ZIP limits, ZIP Slip, symlink/reparse metadata, SHA-256 mismatch, GitHub metadata binding, real-filesystem lock contention across two OS processes, stale lock recovery, successful install/pruning, file/directory replacement, partial-copy rollback, preservation of user data, Vault symlink/oversize rejection และ Standalone HTTP headers/auth/CSRF
+ชุดทดสอบที่เพิ่มครอบคลุม ZIP limits, ZIP Slip, symlink/reparse metadata, SHA-256 mismatch, Ed25519 signature verification/tampering/wrong-key, GitHub metadata binding, real-filesystem lock contention across two OS processes, stale lock recovery, successful install/pruning, file/directory replacement, partial-copy rollback, preservation of user data, Vault symlink/oversize rejection, OS Keyring integration coverage (macOS/Linux/Windows), Ed25519 verification และ Standalone HTTP headers/auth/CSRF/query-token restriction/body limit
 
 CI matrix ถูกตั้งค่าเป็น ubuntu-latest, macos-latest และ windows-latest และเพิ่ม push filter work/** แล้ว อย่างไรก็ตาม GitHub ยังไม่สร้าง workflow run ให้ commit นี้ เพราะไฟล์ workflow ยังอยู่เฉพาะ feature branch และยังไม่อยู่ใน default branch (main) ซึ่งผู้ใช้ยังไม่ได้อนุมัติให้รวมเข้าไป
 
-ผลทดสอบจริงในเครื่องปัจจุบัน: macOS filesystem + Node test suite ผ่าน 461 tests, 0 failed, 5 skipped จากทั้งหมด 466; Panel build และ Host-i18n pack check ผ่าน ส่วน Windows/Linux runtime CI ยังเป็น pending และจะไม่ระบุว่าผ่านจนกว่าจะมี GitHub Actions run จริง
+ผลทดสอบจริงล่าสุดบนเครื่อง macOS: 463 passed, 0 failed, 6 skipped จากทั้งหมด 469 tests; `os-keyring-integration.test.mjs` ทดสอบ Login Keychain จริงผ่าน และ Windows Credential Manager test ถูก skip ตาม OS บนเครื่องนี้; Panel Build และ Host-i18n pack check ผ่าน
+
+เพิ่ม CI native integration matrix: macOS Keychain, Linux Secret Service (D-Bus + GNOME Keyring) และ Windows Credential Manager ผ่าน application switch path โดยบังคับให้ keyring ใช้งานได้ใน CI ไม่อนุญาตให้ skip แบบเงียบ แต่ GitHub Actions ยังไม่เริ่ม workflow เพราะ workflow file ยังไม่อยู่ใน default branch `main`; ผล Windows/Linux จึงยัง pending จนกว่าจะมี runner จริง

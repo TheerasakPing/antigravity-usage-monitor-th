@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   fetchTrustedReleaseAssetDigest,
   parseGitHubReleaseAssetDigest,
   verifyUpdateArchiveSha256,
+  verifyUpdateArchiveEd25519Signature,
   fetchTrustedUpdateResponse,
   isTrustedUpdateArchiveUrl,
   isTrustedUpdateResponseUrl,
@@ -266,4 +267,29 @@ test('ZIP validator rejects Windows reparse-point entries before extraction', ()
   const centralOffset = 30 + nameLength + dataLength;
   zip.writeUInt32LE(0x0400, centralOffset + 38);
   assert.throws(() => validateUpdateZip(zip), /Windows reparse-point entry rejected/);
+});
+
+test('Ed25519 detached release signature verification rejects tampering and wrong trust keys', () => {
+  const payload = Buffer.from('immutable release archive bytes');
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const signature = sign(null, payload, privateKey);
+  assert.equal(verifyUpdateArchiveEd25519Signature(payload, signature, publicKey), true);
+  assert.equal(verifyUpdateArchiveEd25519Signature(payload, signature.toString('base64'), publicKey), true);
+  assert.throws(
+    () => verifyUpdateArchiveEd25519Signature(Buffer.from('tampered'), signature, publicKey),
+    /signature verification failed/
+  );
+  assert.throws(
+    () => verifyUpdateArchiveEd25519Signature(payload, signature.subarray(0, 32), publicKey),
+    /signature length/
+  );
+  assert.throws(
+    () => verifyUpdateArchiveEd25519Signature(payload, signature, 'not a public key'),
+    /Invalid trusted Ed25519/
+  );
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  assert.throws(
+    () => verifyUpdateArchiveEd25519Signature(payload, signature, rsa.publicKey),
+    /must use Ed25519/
+  );
 });

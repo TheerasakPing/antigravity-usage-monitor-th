@@ -5064,6 +5064,21 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
     // Unauthenticated API -> 401 JSON
     const unauthApi = await fetch(`${st.url}/api/telemetry`);
     assert.equal(unauthApi.status, 401);
+    const queryTokenApi = await fetch(`${st.url}/api/telemetry?token=cli-remote-secret`);
+    assert.equal(queryTokenApi.status, 401, 'query-string tokens must never authorize API requests');
+    const queryTokenAsset = await fetch(`${st.url}/app.js?token=cli-remote-secret`);
+    assert.equal(queryTokenAsset.status, 401, 'query-string tokens must not authorize static assets');
+
+    const oversizedPost = await fetch(`${st.url}/api/settings`, {
+      method: 'POST',
+      headers: {
+        Origin: st.url,
+        Authorization: 'Bearer cli-remote-secret',
+        'Content-Type': 'application/json',
+      },
+      body: Buffer.alloc(1024 * 1024 + 1, 0x61),
+    });
+    assert.equal(oversizedPost.status, 413, 'oversized JSON bodies must be rejected before dispatch');
 
     // Bearer header works directly
     const bearerApi = await fetch(`${st.url}/api/telemetry?range=week`, {

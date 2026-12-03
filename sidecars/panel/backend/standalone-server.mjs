@@ -568,7 +568,7 @@ export function createStandaloneWebServer(options = {}) {
       return { ok: true, viaQueryToken: false };
     }
 
-    if (req.method === 'GET' || req.method === 'HEAD') {
+    if (req.method === 'GET' && (urlObj.pathname === '/' || urlObj.pathname === '/index.html')) {
       const queryToken = urlObj.searchParams.get('token') || '';
       if (queryToken && safeEqualSecret(queryToken, token)) {
         return { ok: true, viaQueryToken: true };
@@ -865,9 +865,13 @@ export function createStandaloneWebServer(options = {}) {
       syncFxRates({ force: false }).catch(() => {});
     }
 
-    const srv = http.createServer((req, res) => {
+    const srv = http.createServer({ maxHeaderSize: 16 * 1024 }, (req, res) => {
       void handleHttpRequest(req, res);
     });
+    srv.headersTimeout = 15_000;
+    srv.requestTimeout = 30_000;
+    srv.keepAliveTimeout = 5_000;
+    srv.maxRequestsPerSocket = 100;
 
     await new Promise((resolve, reject) => {
       const onError = (err) => {
