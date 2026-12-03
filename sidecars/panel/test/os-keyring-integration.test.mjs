@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createPosixKeyringAdapter } from '../backend/account-keyring-store.mjs';
+import { runWindowsCredentialStore } from '../backend/account-switch.mjs';
 
 function nativeSpawn(file, args, options = {}) {
   const result = spawnSync(file, args, {
@@ -60,97 +64,92 @@ test('native POSIX keyring stores, reads and deletes an isolated CI credential',
       const deleted = adapter.deleteSecret(service, account);
       assert.equal(deleted.ok, true, 'CI keyring item must be deleted after the test');
     }
-    secret.replace(/./g, '\\0');
   }
 });
 
-test('Windows Credential Manager round-trips an isolated generic credential', {
+test('Windows application credential switch writes and reads a disposable Credential Manager item', {
   skip: process.platform !== 'win32',
-}, () => {
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agy-native-wincred-'));
+  const vault = join(root, 'vault.dpapi');
   const target = `AntigravityUsageMonitor:ci:${randomUUID()}`;
-  const secret = `native-credential-manager-probe:${randomUUID()}`;
-  const script = String.raw`
-$ErrorActionPreference = 'Stop'
-$source = @'
+  const email = `ci-${randomUUID()}@example.invalid`;
+  const refreshToken = `1//native-ci-${randomUUID()}`;
+  const credential = JSON.stringify({
+    auth_method: 'consumer',
+    token: { refresh_token: refreshToken, token_type: 'Bearer' },
+  });
+  const previousAppData = process.env.APPDATA;
+  const previousUserProfile = process.env.USERPROFILE;
+  process.env.APPDATA = join(root, 'AppData', 'Roaming');
+  process.env.USERPROFILE = root;
+
+  const cleanupNativeCredential = () => {
+    const source = String.raw`
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-
-public static class AgCiCredential {
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-  private struct CREDENTIAL {
-    public UInt32 Flags, Type;
-    public string TargetName, Comment;
-    public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
-    public UInt32 CredentialBlobSize;
-    public IntPtr CredentialBlob;
-    public UInt32 Persist, AttributeCount;
-    public IntPtr Attributes;
-    public string TargetAlias, UserName;
-  }
-  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-  private static extern bool CredWriteW(ref CREDENTIAL credential, UInt32 flags);
-  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-  private static extern bool CredReadW(string target, UInt32 type, UInt32 flags, out IntPtr credential);
+public static class AgCiCredentialCleanup {
   [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   private static extern bool CredDeleteW(string target, UInt32 type, UInt32 flags);
-  [DllImport("advapi32.dll")]
-  private static extern void CredFree(IntPtr buffer);
-
-  public static void Write(string target, string value) {
-    byte[] bytes = System.Text.Encoding.UTF8.GetBytes(value);
-    GCHandle pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-    try {
-      CREDENTIAL c = new CREDENTIAL {
-        Type=1, TargetName=target, UserName="ci",
-        CredentialBlob=pin.AddrOfPinnedObject(),
-        CredentialBlobSize=(UInt32)bytes.Length, Persist=2
-      };
-      if (!CredWriteW(ref c, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
-    } finally { pin.Free(); Array.Clear(bytes, 0, bytes.Length); }
-  }
-  public static string Read(string target) {
-    IntPtr p;
-    if (!CredReadW(target, 1, 0, out p)) throw new Win32Exception(Marshal.GetLastWin32Error());
-    try {
-      CREDENTIAL c=(CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
-      byte[] bytes=new byte[c.CredentialBlobSize];
-      if (bytes.Length>0) Marshal.Copy(c.CredentialBlob, bytes, 0, bytes.Length);
-      try { return System.Text.Encoding.UTF8.GetString(bytes); }
-      finally { Array.Clear(bytes, 0, bytes.Length); }
-    } finally { CredFree(p); }
-  }
   public static void Delete(string target) {
     if (!CredDeleteW(target, 1, 0)) {
-      int e=Marshal.GetLastWin32Error();
-      if (e != 1168) throw new Win32Exception(e);
+      int error = Marshal.GetLastWin32Error();
+      if (error != 1168) throw new Win32Exception(error);
     }
   }
-}
-'@
-Add-Type -TypeDefinition $source
-$target = $env:AGY_CI_CRED_TARGET
-$value = $env:AGY_CI_CRED_VALUE
-try {
-  [AgCiCredential]::Write($target, $value)
-  $actual = [AgCiCredential]::Read($target)
-  if ($actual -cne $value) { throw 'Credential Manager round-trip mismatch' }
-  Write-Output 'NATIVE_CREDENTIAL_MANAGER_PASS'
-} finally {
-  [AgCiCredential]::Delete($target)
-}
-`;
-  const shell = process.env.SystemRoot
-    ? `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
-    : 'powershell.exe';
-  const result = spawnSync(shell, [
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script,
-  ], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 15000,
-    env: { ...process.env, AGY_CI_CRED_TARGET: target, AGY_CI_CRED_VALUE: secret },
-  });
-  assert.equal(result.status, 0, `Credential Manager native probe failed: ${result.stderr || result.stdout}`);
-  assert.match(result.stdout, /NATIVE_CREDENTIAL_MANAGER_PASS/);
+}`;
+    const result = spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+      'Add-Type -TypeDefinition $env:AGY_CI_DELETE_SOURCE; [AgCiCredentialCleanup]::Delete($env:AGY_CI_CRED_TARGET)',
+    ], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10000,
+      env: {
+        ...process.env,
+        AGY_CI_DELETE_SOURCE: source,
+        AGY_CI_CRED_TARGET: target,
+      },
+    });
+    assert.equal(result.status, 0, `Credential Manager cleanup failed: ${result.stderr || result.stdout}`);
+  };
+
+  try {
+    const saved = await runWindowsCredentialStore({
+      action: 'save', email, credential, vault, statusFile: '',
+    });
+    assert.deepEqual(saved.accounts, [email]);
+
+    const switched = await runWindowsCredentialStore({
+      action: 'switch',
+      email,
+      credential,
+      vault,
+      target,
+      fallbacks: [],
+      restartClients: false,
+      statusFile: '',
+    });
+    assert.equal(switched.selectedEmail, email);
+
+    const current = await runWindowsCredentialStore({
+      action: 'readCurrent',
+      target,
+      fallbacks: [],
+      vault,
+      statusFile: '',
+    });
+    assert.equal(current.credential, credential, 'application must round-trip through Windows Credential Manager');
+  } finally {
+    try {
+      cleanupNativeCredential();
+    } finally {
+      if (previousAppData === undefined) delete process.env.APPDATA;
+      else process.env.APPDATA = previousAppData;
+      if (previousUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = previousUserProfile;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 });
