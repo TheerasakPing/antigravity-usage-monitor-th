@@ -70,8 +70,15 @@
 
 ## 7. Test Evidence / Platform Status
 
-ชุดทดสอบที่เพิ่มครอบคลุม ZIP limits, ZIP Slip, symlink/reparse metadata, SHA-256 mismatch, GitHub metadata binding, real-filesystem lock contention, stale lock recovery, successful install/pruning, partial-copy rollback, preservation of user data, Vault symlink/oversize rejection และ Standalone HTTP headers/auth/CSRF
+ตรวจ Release จริงจาก upstream ณ วันที่ตรวจ:
 
-CI matrix ใช้ `ubuntu-latest`, `macos-latest` และ `windows-latest`; push branch `work/**` จะเริ่ม cross-platform suite โดยตรง
+- Tag: `v1.5.8`; asset: `usage-monitor.zip`; compressed size: `1,290,087` bytes
+- SHA-256 จาก GitHub Release API และค่า `shasum -a 256` ตรงกัน: `9d78b9238377843ac6d8317b7c632cbcd24233f4cd337b04499e1af2fbe7b8c8`
+- ZIP validator ผ่าน: 81 entries, expanded size 5,217,153 bytes, maximum compression ratio 11.50:1
+- System extractor `unzip -tq` ผ่าน: `No errors detected in compressed data`
 
-ผลทดสอบบนเครื่องปัจจุบันให้บันทึกจากคำสั่งจริงในรายงาน CI/commit ถัดไป ส่วนการทดสอบ Windows/Linux จริงจะถือว่าผ่านต่อเมื่อ GitHub Actions matrix แสดงผลสำเร็จ ไม่ใช้ผลจำลองแทนผล OS จริง
+ชุดทดสอบที่เพิ่มครอบคลุม ZIP limits, ZIP Slip, symlink/reparse metadata, SHA-256 mismatch, GitHub metadata binding, real-filesystem lock contention across two OS processes, stale lock recovery, successful install/pruning, file/directory replacement, partial-copy rollback, preservation of user data, Vault symlink/oversize rejection และ Standalone HTTP headers/auth/CSRF
+
+CI matrix ถูกตั้งค่าเป็น ubuntu-latest, macos-latest และ windows-latest และเพิ่ม push filter work/** แล้ว อย่างไรก็ตาม GitHub ยังไม่สร้าง workflow run ให้ commit นี้ เพราะไฟล์ workflow ยังอยู่เฉพาะ feature branch และยังไม่อยู่ใน default branch (main) ซึ่งผู้ใช้ยังไม่ได้อนุมัติให้รวมเข้าไป
+
+ผลทดสอบจริงในเครื่องปัจจุบัน: macOS filesystem + Node test suite ผ่าน 461 tests, 0 failed, 5 skipped จากทั้งหมด 466; Panel build และ Host-i18n pack check ผ่าน ส่วน Windows/Linux runtime CI ยังเป็น pending และจะไม่ระบุว่าผ่านจนกว่าจะมี GitHub Actions run จริง
