@@ -251,7 +251,7 @@ export function normalizeModelContextWindows(value) {
 }
 
 export const DEFAULT_SETTINGS_SCHEMA = Object.freeze({
-  language: 'auto',
+  language: 'th-TH',
   displayCurrency: DEFAULT_DISPLAY_CURRENCY,
   themeAccent: 'host',
   fontScale: 'md',
@@ -402,7 +402,7 @@ export function normalizeFullSettings(rawInput) {
   );
   const overviewMetricTextMode = normalizeOverviewMetricTextMode(safeRaw.overviewMetricTextMode);
   return {
-    language: normalizeLanguageSetting(safeRaw.language),
+    language: normalizeLanguageSetting(safeRaw.language ?? DEFAULT_SETTINGS_SCHEMA.language),
     displayCurrency: normalizeDisplayCurrency(safeRaw.displayCurrency),
     themeAccent: normalizeThemeAccent(safeRaw.themeAccent),
     fontScale: normalizeFontScale(safeRaw.fontScale),

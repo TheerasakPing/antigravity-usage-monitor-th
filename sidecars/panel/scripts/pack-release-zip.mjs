@@ -8,7 +8,7 @@
  * README preview PNGs (`assets/*.png`), local data (`.data/`), and planning docs (`plan/`).
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
@@ -92,6 +92,7 @@ function collectRuntimeSubdirFiles(repoRoot, relDir, out) {
   );
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
+    if (entry.isSymbolicLink()) throw new Error(`Release source contains a symbolic link: ${relDir}/${entry.name}`);
     const childRel = `${relDir}/${entry.name}`;
     if (entry.isDirectory()) {
       collectRuntimeSubdirFiles(repoRoot, childRel, out);
@@ -115,8 +116,10 @@ export function collectReleaseRuntimeFiles(repoRoot = DEFAULT_REPO_ROOT) {
   const files = [...ROOT_WHITELIST, ...PANEL_TOP_WHITELIST];
   for (const rel of files) {
     const abs = join(repoRoot, rel);
-    if (!existsSync(abs) || !statSync(abs).isFile()) {
-      throw new Error(`Missing required runtime file: ${rel}`);
+    if (!existsSync(abs)) throw new Error(`Missing required runtime file: ${rel}`);
+    const stat = lstatSync(abs);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      throw new Error(`Required runtime file is not a regular file: ${rel}`);
     }
   }
   for (const relDir of RUNTIME_SUBDIRS) {
@@ -220,7 +223,7 @@ export function packReleaseZip({
   const zipEntries = relFiles.map((rel) => {
     const abs = join(repoRoot, rel);
     const data = readFileSync(abs);
-    const st = statSync(abs);
+    const st = lstatSync(abs);
     totalRawBytes += data.length;
     return {
       name: rootPrefix ? `${rootPrefix}/${rel}` : rel,

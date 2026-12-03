@@ -16,8 +16,10 @@ import { I18N_MESSAGES_DE_DE } from './de-DE.js';
 import { I18N_MESSAGES_FR_FR } from './fr-FR.js';
 import { I18N_MESSAGES_VI_VN } from './vi-VN.js';
 import { I18N_MESSAGES_RU_RU } from './ru-RU.js';
+import { I18N_MESSAGES_TH_TH } from './th-TH.js';
 
 export const I18N_DICTIONARIES = Object.freeze({
+  'th-TH': I18N_MESSAGES_TH_TH,
   'zh-CN': I18N_MESSAGES_ZH_CN,
   'zh-TW': I18N_MESSAGES_ZH_TW,
   'en-US': I18N_MESSAGES_EN_US,
@@ -36,17 +38,17 @@ export function normalizeI18nLanguage(raw) {
 export function detectHostSystemLocale() {
   try {
     if (typeof navigator !== 'undefined' && navigator.language) {
-      return resolveLocaleFromLanguageTag(navigator.language, 'en-US');
+      return resolveLocaleFromLanguageTag(navigator.language, 'th-TH');
     }
   } catch {
     // Ignore environment navigator read errors
   }
-  return 'zh-CN';
+  return 'th-TH';
 }
 
 export const i18nStore = createReactiveStore({
-  language: 'auto',
-  locale: detectHostSystemLocale(),
+  language: 'th-TH',
+  locale: 'th-TH',
 });
 
 export function setI18nLanguage(rawLang) {
@@ -60,7 +62,7 @@ export function setI18nLanguage(rawLang) {
 }
 
 export function getEffectiveLocale() {
-  return i18nStore.getState().locale || 'zh-CN';
+  return i18nStore.getState().locale || 'th-TH';
 }
 
 export function isEnglishLocale() {
@@ -104,8 +106,8 @@ export function tForLocale(rawLocale, key, vars = undefined) {
     typeof rawLocale === 'string' && rawLocale.trim()
       ? resolveLocaleFromLanguageTag(rawLocale, getEffectiveLocale())
       : getEffectiveLocale();
-  const dict = I18N_DICTIONARIES[locale] || I18N_MESSAGES_EN_US;
-  const template = dict[key] ?? I18N_MESSAGES_EN_US[key] ?? I18N_MESSAGES_ZH_CN[key] ?? key;
+  const dict = I18N_DICTIONARIES[locale] || I18N_MESSAGES_TH_TH;
+  const template = dict[key] ?? I18N_MESSAGES_TH_TH[key] ?? I18N_MESSAGES_EN_US[key] ?? I18N_MESSAGES_ZH_CN[key] ?? key;
   if (!vars || typeof template !== 'string') return template;
   return template.replace(/\{(\w+)\}/g, (_, k) =>
     vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''

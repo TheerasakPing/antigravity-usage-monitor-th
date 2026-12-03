@@ -1,6 +1,6 @@
 /**
  * @fileoverview Preferences Tab 1: `SettingsGeneralTab.js` ("常规").
- * Manages UI Language (`zh-CN` / `en-US` / `auto`), Theme Accent (`host` + 6 swatches),
+ * Manages UI Language (`th-TH` / `zh-CN` / `en-US` / `auto`), Theme Accent (`host` + 6 swatches),
  * Panel Font Scale (`sm` / `md` / `lg` / `xl`), Pricing Sync, and Plugin Updates.
  */
 
@@ -130,7 +130,7 @@ function formatCloudSyncTimeText(tsMs, updatedAt) {
 export const SettingsGeneralTab = defineComponent({
   name: 'SettingsGeneralTab',
   setup({ props, onCleanup }) {
-    let draftLanguage = 'auto';
+    let draftLanguage = 'th-TH';
     let draftDisplayCurrency = DEFAULT_DISPLAY_CURRENCY;
     let draftThemeAccent = 'host';
     let draftFontScale = 'md';

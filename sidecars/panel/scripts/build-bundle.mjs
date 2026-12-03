@@ -635,7 +635,7 @@ export function buildBundle(panelDir = PANEL_DIR) {
     'src/icons/svgRegistry.js',
     'src/icons/SvgIcon.js',
     'src/core/reactive.js',
-    ...SUPPORTED_LOCALES.map((locale) => `src/i18n/${locale}.js`),
+    ...['en-US', ...SUPPORTED_LOCALES.filter((locale) => locale !== 'en-US')].map((locale) => `src/i18n/${locale}.js`),
     'src/i18n/index.js',
     'src/core/appearance.js',
     'src/core/domPatch.js',

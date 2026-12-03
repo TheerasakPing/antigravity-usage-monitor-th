@@ -25,6 +25,10 @@ const AUTH_COOKIE_NAME = 'ag_um_token';
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
 /**
@@ -74,6 +78,11 @@ function deriveCookieValue(secret) {
     .digest('hex');
 }
 
+function buildAuthCookie(req, cookieValue) {
+  const secure = Boolean(req?.socket?.encrypted);
+  return `${AUTH_COOKIE_NAME}=${cookieValue}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`;
+}
+
 function parseCookies(cookieHeader) {
   const out = {};
   for (const part of String(cookieHeader || '').split(';')) {
@@ -98,6 +107,15 @@ function extractBearerToken(authHeader) {
 }
 
 export const STANDALONE_LOCALE_COPY = Object.freeze({
+  'th-TH': {
+    htmlLang: 'th-TH',
+    title: 'ตัวตรวจสอบการใช้งานและความเร็ว',
+    authTitle: 'ตัวตรวจสอบการใช้งานและความเร็ว · ยืนยันการเข้าถึง',
+    desc: 'เปิดการป้องกันด้วยโทเค็นสำหรับตัวตรวจสอบแบบ Standalone แล้ว ป้อนโทเค็นเพื่อดำเนินการต่อ',
+    err: 'โทเค็นไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง',
+    placeholder: 'ป้อนรหัสลับสำหรับ --token',
+    submit: 'ยืนยันและเปิดหน้าตรวจสอบ',
+  },
   'zh-CN': {
     htmlLang: 'zh-CN',
     title: '用量监控',
@@ -181,11 +199,11 @@ export const STANDALONE_LOCALE_COPY = Object.freeze({
   },
 });
 
-export function resolveStandaloneRequestLocale(req, settingsLanguage = 'auto') {
+export function resolveStandaloneRequestLocale(req, settingsLanguage = 'th-TH') {
   const normalized = normalizeLanguageSetting(settingsLanguage);
   if (normalized !== 'auto') return normalized;
   const rawHeader = String(req?.headers?.['accept-language'] || '').trim();
-  if (!rawHeader) return 'zh-CN';
+  if (!rawHeader) return 'th-TH';
   let bestTag = '';
   let bestQ = -1;
   for (const part of rawHeader.split(',')) {
@@ -205,20 +223,20 @@ export function resolveStandaloneRequestLocale(req, settingsLanguage = 'auto') {
       bestTag = tag;
     }
   }
-  if (!bestTag) return 'zh-CN';
-  return resolveLocaleFromLanguageTag(bestTag, 'en-US');
+  if (!bestTag) return 'th-TH';
+  return resolveLocaleFromLanguageTag(bestTag, 'th-TH');
 }
 
-export function localizeStandaloneIndexHtml(html, locale = 'zh-CN') {
+export function localizeStandaloneIndexHtml(html, locale = 'th-TH') {
   if (typeof html !== 'string' || locale === 'zh-CN') return html;
-  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['en-US'];
+  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['th-TH'];
   return html
     .replace('<html lang="zh-CN">', `<html lang="${copy.htmlLang}">`)
     .replace('<title>用量监控</title>', `<title>${copy.title}</title>`);
 }
 
-function renderTokenLoginHtml(hasError = false, locale = 'zh-CN') {
-  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['zh-CN'];
+function renderTokenLoginHtml(hasError = false, locale = 'th-TH') {
+  const copy = STANDALONE_LOCALE_COPY[locale] || STANDALONE_LOCALE_COPY['th-TH'];
   const htmlLang = copy.htmlLang;
   const pageTitle = copy.authTitle;
   const descText = copy.desc;
@@ -550,7 +568,7 @@ export function createStandaloneWebServer(options = {}) {
       return { ok: true, viaQueryToken: false };
     }
 
-    if (req.method === 'GET' || req.method === 'HEAD') {
+    if (req.method === 'GET' && (urlObj.pathname === '/' || urlObj.pathname === '/index.html')) {
       const queryToken = urlObj.searchParams.get('token') || '';
       if (queryToken && safeEqualSecret(queryToken, token)) {
         return { ok: true, viaQueryToken: true };
@@ -586,7 +604,7 @@ export function createStandaloneWebServer(options = {}) {
         }
         res.writeHead(303, {
           Location: '/',
-          'Set-Cookie': `${AUTH_COOKIE_NAME}=${expectedCookieVal}; HttpOnly; SameSite=Strict; Path=/`,
+          'Set-Cookie': buildAuthCookie(req, expectedCookieVal),
           ...NO_STORE_HEADERS,
         });
         res.end();
@@ -619,7 +637,7 @@ export function createStandaloneWebServer(options = {}) {
         const redirectTarget = cleanSearch ? `/?${cleanSearch}` : '/';
         res.writeHead(302, {
           Location: redirectTarget,
-          'Set-Cookie': `${AUTH_COOKIE_NAME}=${expectedCookieVal}; HttpOnly; SameSite=Strict; Path=/`,
+          'Set-Cookie': buildAuthCookie(req, expectedCookieVal),
           ...NO_STORE_HEADERS,
         });
         res.end();
@@ -847,9 +865,13 @@ export function createStandaloneWebServer(options = {}) {
       syncFxRates({ force: false }).catch(() => {});
     }
 
-    const srv = http.createServer((req, res) => {
+    const srv = http.createServer({ maxHeaderSize: 16 * 1024 }, (req, res) => {
       void handleHttpRequest(req, res);
     });
+    srv.headersTimeout = 15_000;
+    srv.requestTimeout = 30_000;
+    srv.keepAliveTimeout = 5_000;
+    srv.maxRequestsPerSocket = 100;
 
     await new Promise((resolve, reject) => {
       const onError = (err) => {

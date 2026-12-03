@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,9 @@ import {
   serializeVaultCredential,
 } from '../backend/account-switch.mjs';
 import {
+  createVaultSecurityMetadata,
   decryptVaultEntryCredential,
+  verifyVaultPassword,
   issueAccountActionNonce,
   resetVaultUnlockFailures,
   verifyAccountActionNonce,
@@ -918,6 +920,9 @@ test('macOS Keychain store seals vault with agmk1 master key, avoids argv secret
   );
   assert.deepEqual(saveRes.accounts, ['mac-next@example.com']);
   const rawDiskVault = await readFile(vaultPath, 'utf8');
+  const vaultStat = await stat(vaultPath);
+  assert.equal(vaultStat.mode & 0o077, 0, 'vault file must not be group/world accessible');
+  assert.equal(existsSync(`${vaultPath}.lock`), false, 'vault lock must be released after each operation');
   assert.equal(rawDiskVault.includes('mac-next-refresh-token'), false);
   assert.match(rawDiskVault, /"agmk1:/);
   assert.ok(keychain.has('antigravity-usage-monitor:vault-master-key'));
@@ -2109,4 +2114,35 @@ test('quota history keeps both windows’ extrema and the recent tail within the
   for (const extreme of points.slice(10, 14)) assert.ok(retained.some((p) => p[0] === extreme[0]));
   assert.deepEqual(retained.slice(-1040), points.slice(-1040));
   assert.ok(retained.every((p, i) => !i || p[0] > retained[i - 1][0]));
+});
+
+test('vault password metadata rejects oversized or malformed salt/verifier and prevents KDF downgrade', async () => {
+  const password = 'Correct horse battery staple';
+  const created = await createVaultSecurityMetadata(password);
+  assert.equal(Buffer.from(created.security.salt, 'base64').length, 16);
+  assert.equal(created.security.N, 16384);
+  assert.equal(created.security.r, 8);
+  assert.equal(created.security.p, 1);
+
+  const unlocked = await verifyVaultPassword(password, created.security);
+  assert.equal(unlocked.length, 32);
+  unlocked.fill(0);
+
+  const weakN = await verifyVaultPassword(password, { ...created.security, N: 1024 });
+  assert.equal(weakN.length, 32); // unsupported low N is ignored; default N=16384 is used
+  weakN.fill(0);
+
+  await assert.rejects(
+    verifyVaultPassword(password, { ...created.security, salt: Buffer.alloc(15).toString('base64') }),
+    /storeFailed/
+  );
+  await assert.rejects(
+    verifyVaultPassword(password, { ...created.security, salt: 'A'.repeat(100) }),
+    /storeFailed/
+  );
+  await assert.rejects(
+    verifyVaultPassword(password, { ...created.security, verifier: 'A'.repeat(513) }),
+    /storeFailed/
+  );
+  created.keyBuf.fill(0);
 });

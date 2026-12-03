@@ -10,6 +10,7 @@ import {
   collectReleaseRuntimeFiles,
   packReleaseZip,
 } from '../scripts/pack-release-zip.mjs';
+import { validateUpdateZip } from '../backend/update-zip-validator.mjs';
 
 test('pack-release-zip ships only runtime-essential files, excludes dev bloat, and extracts a self-contained runnable plugin', async (t) => {
   const relFiles = collectReleaseRuntimeFiles(DEFAULT_REPO_ROOT);
@@ -75,6 +76,9 @@ test('pack-release-zip ships only runtime-essential files, excludes dev bloat, a
   const summary = packReleaseZip({ repoRoot: DEFAULT_REPO_ROOT, outFile: zipPath });
 
   assert.ok(existsSync(zipPath));
+  const zipAudit = validateUpdateZip(readFileSync(zipPath));
+  assert.equal(zipAudit.entryCount, summary.fileCount);
+  assert.ok(zipAudit.uncompressedBytes > summary.zipBytes);
   assert.ok(summary.zipBytes > 100 * 1024, 'ZIP should contain compiled assets and backend');
   assert.ok(
     summary.zipBytes < 1350 * 1024,
