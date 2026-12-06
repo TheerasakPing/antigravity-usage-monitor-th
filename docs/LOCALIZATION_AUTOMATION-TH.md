@@ -59,3 +59,9 @@
 - `scan-thai-translation-work.mjs` สร้างคิวแบบ Offline จาก Upstream catalog ล่าสุด และแนบ Glossary/Placeholder/Capture metadata
 - `validate-thai-translation-batch.mjs` ตรวจ placeholder และ regex capture references; ทุกผลลัพธ์ยังเป็น Draft/Review และต้องได้รับ Human Approval
 - ยังไม่ได้เชื่อม Translation Provider/API Secret จึงยังไม่สร้างคำแปลอัตโนมัติหรือ Host Thai Pack
+
+## CI Artifact
+
+- GitHub Actions Run #47672892738 ผ่าน Ubuntu/macOS/Windows
+- สร้างและอัปโหลด artifact `host-thai-translation-queue` สำเร็จ ขนาด 631,970 bytes
+- Artifact เป็นคิวงานแปลเท่านั้น ไม่ใช่คำแปลที่อนุมัติแล้ว และไม่ใช่ Host Thai Pack

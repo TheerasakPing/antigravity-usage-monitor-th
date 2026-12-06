@@ -95,13 +95,15 @@ Upstream เพิ่ม Frontend/Backend ownership checks และ committed b
 - Frontend governance: PASS — 147 modules, 16 stylesheets, 10 locales, 31 scoped exceptions
 - Backend architecture: PASS — 144 modules, 107 VM modules, 33 Native modules, no legacy files/imports
 - Full test suite: **716 passed, 0 failed, 6 skipped (722 tests)**
+- GitHub Actions CI: **PASS on Ubuntu, macOS and Windows** — Run [#47672892738](https://github.com/TheerasakPing/antigravity-usage-monitor-th/actions/runs/47672892738); native Secret Service, macOS Keychain and Windows Credential Manager integration gates all passed
+- Host Thai queue artifact: uploaded successfully (631,970 bytes)
 - Release package: PASS — 1,565,045 bytes; below 1,560 KiB hard cap
 - Host i18n existing pack validation: PASS; Thai Host Pack ยังไม่ถูกสร้าง
 
 ## 9. งานที่ยังไม่ปิด
 
 1. Host Thai Pack: สร้าง Translation Queue แล้ว 6,581 tasks (5,562 exact + 1,019 patterns); ยังต้องเชื่อม Translation Provider, แปล, ตรวจ 424 safety-sensitive items และอนุมัติก่อนสร้าง pack
-2. GitHub Actions schedule: workflow อยู่ใน branch ที่ยังไม่ใช่ default branch; ต้องได้รับอนุมัติให้นำ workflow เข้า default branchก่อนจึงจะเริ่ม schedule ได้
+2. GitHub Actions schedule: `ci.yml` ทำงานบน `integration/**` แล้ว แต่ `upstream-monitor.yml` ยังอยู่ใน branch ที่ไม่ใช่ default branch; schedule จะเริ่มได้หลังผู้ใช้อนุมัติให้นำ monitor workflow เข้า default branch
 3. Runtime acceptance บน Antigravity จริงและตรวจ native Keychain บนแต่ละ OS ยังไม่ถือว่าผ่านจาก unit tests เพียงอย่างเดียว
 4. `release/v1.6.0` ยังไม่มี tag `v1.6.0`; ห้ามถือว่าเป็น production release โดยอัตโนมัติ
 5. ยังไม่มีการเปิด PR หรือ Merge เข้า `main` จาก Integration Branch นี้
