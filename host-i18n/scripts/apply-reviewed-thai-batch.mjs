@@ -26,6 +26,7 @@ export function applyReviewedThaiBatch({ queue, validatedBatch, memory, reviewed
     const common = {
       sourceHash: task.sourceHash,
       provider: item.provider,
+      providerModel: item.providerModel || '',
       confidence: item.confidence,
       status: 'approved',
       reviewedBy: reviewer,

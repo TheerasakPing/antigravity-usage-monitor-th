@@ -33,25 +33,20 @@ function captureGroupCount(source) {
     if (ch === '\\') { i += 1; continue; }
     if (ch === '[') { inClass = true; continue; }
     if (ch === ']') { inClass = false; continue; }
-    if (!inClass && ch === '(' && source[i + 1] !== '?') count += 1;
+    if (!inClass && ch === '(') {
+      if (source[i + 1] !== '?') count += 1;
+      else if (source.startsWith('(?<', i) && !['=', '!'].includes(source[i + 3])) count += 1;
+    }
   }
   return count;
 }
 
 export function extractPlaceholders(value) {
   const text = String(value ?? '');
-  const found = new Set();
-  const patterns = [
-    /\{[A-Za-z0-9_.-]+\}/g,
-    /\$\d+/g,
-    /%[sdif]/g,
-    /\{\{[^{}]+\}\}/g,
-    /<\/?[A-Za-z][^>]*>/g,
-  ];
-  for (const re of patterns) {
-    for (const match of text.matchAll(re)) found.add(match[0]);
-  }
-  return [...found].sort();
+  // One combined expression preserves duplicates and avoids matching the inner
+  // single-brace token inside a double-brace template token.
+  const tokenPattern = /\{\{[^{}]+\}\}|\{[A-Za-z0-9_.-]+\}|\$\d+|%[sdif]|<\/?[A-Za-z][^>]*>/g;
+  return [...text.matchAll(tokenPattern)].map((match) => match[0]).sort();
 }
 
 function needsSafetyReview(text) {
@@ -89,17 +84,21 @@ export function buildThaiTranslationQueue({ catalog, ignore = {}, memory = {}, g
     if (!source) continue;
     if (ignoredPatterns.has(source)) { ignoredPatternCount += 1; continue; }
     const flags = typeof item.flags === 'string' ? item.flags : '';
-    const id = sha256(`pattern\0${flags}\0${source}`);
+    const key = String(item.key || '');
+    const hint = String(item.hint || '');
+    // A regex may be unchanged while its UI key/context changes the correct Thai wording.
+    const provenance = `${flags}\0${source}\0${key}\0${hint}`;
+    const id = sha256(`pattern\0${provenance}`);
     const record = patternMemory[id];
     if (record?.status === 'approved' && typeof record.replace === 'string' && record.replace.trim()) continue;
     patternTasks.push({
       id,
       kind: 'pattern',
       source,
-      sourceHash: sha256(`${flags}\0${source}`),
+      sourceHash: sha256(provenance),
       flags,
-      key: String(item.key || ''),
-      hint: String(item.hint || ''),
+      key,
+      hint,
       captureCount: Number.isInteger(item.captureCount) ? item.captureCount : captureGroupCount(source),
       placeholders: extractPlaceholders(item.key || ''),
       captureReferences: Array.from({ length: Number.isInteger(item.captureCount) ? item.captureCount : captureGroupCount(source) }, (_, index) => `$${index + 1}`),

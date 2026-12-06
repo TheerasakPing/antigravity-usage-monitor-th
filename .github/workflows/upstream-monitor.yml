@@ -8,7 +8,7 @@ on:
       target_branch:
         description: Fork branch to compare with upstream
         required: true
-        default: work/thai-foundation
+        default: integration/upstream-v1.6.0
         type: string
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
         id: target
         shell: bash
         env:
-          INPUT_BRANCH: ${{ inputs.target_branch || 'work/thai-foundation' }}
+          INPUT_BRANCH: ${{ inputs.target_branch || 'integration/upstream-v1.6.0' }}
         run: |
           set -euo pipefail
           git check-ref-format --branch "$INPUT_BRANCH" >/dev/null

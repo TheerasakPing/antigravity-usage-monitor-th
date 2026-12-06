@@ -59,3 +59,7 @@ The list is deliberately conservative. A file can change ownership as the fork e
 - Existing CI and localization tests pass.
 - Integration branch is separate from `main`.
 - No bot auto-merge to `main`; no force push.
+
+## Host Thai translation automation
+
+After a successful Upstream Monitor run, `host-thai-translation.yml` fetches the latest upstream release catalog, builds the missing Thai queue, restores the previous progress artifact, and drafts the next bounded batch when provider settings are configured. Drafts and progress are retained as 90-day artifacts. The workflow never approves, commits, merges, or publishes a Host Thai pack. Provider configuration requires `TRANSLATION_API_KEY` secret plus `TRANSLATION_API_BASE_URL` and `TRANSLATION_MODEL` repository variables.

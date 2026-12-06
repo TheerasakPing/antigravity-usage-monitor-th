@@ -12,7 +12,10 @@ function captureGroupCount(source) {
     if (ch === '\\') { i += 1; continue; }
     if (ch === '[') { inClass = true; continue; }
     if (ch === ']') { inClass = false; continue; }
-    if (!inClass && ch === '(' && source[i + 1] !== '?') count += 1;
+    if (!inClass && ch === '(') {
+      if (source[i + 1] !== '?') count += 1;
+      else if (source.startsWith('(?<', i) && !['=', '!'].includes(source[i + 3])) count += 1;
+    }
   }
   return count;
 }
@@ -57,7 +60,9 @@ export function validateThaiTranslationBatch({ queue, batch }) {
       if (usedRefs.some((ref) => ref < 1 || ref > task.captureCount)) {
         errors.push({ id: item.id, reason: 'capture_reference_out_of_range' }); continue;
       }
-      const requiredRefs = (task.placeholders || []).map((token) => Number(token.match(/^\{(\d+)\}$/)?.[1])).filter(Number.isInteger);
+      const requiredRefs = (task.captureReferences || task.placeholders || [])
+        .map((token) => Number(String(token).match(/^\$?(?:\{)?(\d+)(?:\})?$/)?.[1]))
+        .filter(Number.isInteger);
       if (requiredRefs.some((ref) => !usedRefs.includes(ref))) {
         errors.push({ id: item.id, reason: 'capture_reference_missing', expected: requiredRefs, actual: usedRefs });
         continue;
@@ -71,9 +76,13 @@ export function validateThaiTranslationBatch({ queue, batch }) {
       ...(task.kind === 'pattern' ? { replace: translated } : { targetText: translated }),
       confidence,
       provider,
+      providerModel: String(item.providerModel || ''),
       status: task.safetyReview || confidence < 0.95 ? 'review' : 'draft',
       requiresHumanApproval: true,
     });
+  }
+  for (const task of queue?.tasks || []) {
+    if (!seen.has(task.id)) errors.push({ id: task.id, reason: 'missing_translation' });
   }
   return { valid: errors.length === 0, validatedCount: validated.length, errors, translations: validated };
 }

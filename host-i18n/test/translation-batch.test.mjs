@@ -27,3 +27,12 @@ test('rejects dropped placeholders and out-of-range pattern references', () => {
   assert.equal(result.valid, false);
   assert.deepEqual(result.errors.map((item) => item.reason), ['placeholder_mismatch', 'capture_reference_out_of_range']);
 });
+
+test('requires every positional capture reference and counts named capture groups', () => {
+  const namedQueue = { tasks: [{ id: 'named', kind: 'pattern', source: '^(?<step>\\d+)-(?<=x)(a)$', flags: '', captureCount: 2, placeholders: [], captureReferences: ['$1', '$2'] }] };
+  const result = validateThaiTranslationBatch({ queue: namedQueue, batch: { translations: [
+    { id: 'named', replace: 'ขั้นตอน $1', confidence: 0.99, provider: 'test' },
+  ] } });
+  assert.equal(result.valid, false);
+  assert.equal(result.errors[0].reason, 'capture_reference_missing');
+});

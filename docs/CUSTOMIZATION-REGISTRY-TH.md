@@ -88,3 +88,11 @@ See `docs/UPSTREAM-INTEGRATION-REVIEW-TH.md` for the detailed risk assessment an
 - `host-i18n/scripts/apply-reviewed-thai-batch.mjs` — persists only explicitly approved translations
 
 Generated queue reports are ignored under `host-i18n/translation-work/generated/`. Do not add a partial `sources/th-TH` pack or compile it before full coverage and review.
+
+## Host Thai translation automation
+
+- `host-i18n/scripts/translate-thai-queue.mjs` — provider-neutral OpenAI-compatible translation draft runner
+- `host-i18n/scripts/translation-progress.mjs` — bounded batch selection and progress tracking across scheduled runs
+- `host-i18n/scripts/approve-thai-drafts.mjs` — explicit human approval for selected task IDs; writes a new memory file only
+- `.github/workflows/host-thai-translation.yml` — runs after a successful upstream monitor cycle and stores queue/draft/progress artifacts
+- Required GitHub configuration: secret `TRANSLATION_API_KEY`; variables `TRANSLATION_API_BASE_URL` and `TRANSLATION_MODEL`

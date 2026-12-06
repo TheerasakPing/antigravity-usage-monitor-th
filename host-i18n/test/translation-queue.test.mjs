@@ -55,3 +55,15 @@ test('does not treat draft translations as approved memory', () => {
   });
   assert.equal(queue.counts.pendingTotal, 1);
 });
+
+test('preserves duplicate and double-brace placeholders as exact tokens', () => {
+  assert.deepEqual(extractPlaceholders('{name} {name} {{count}}'), ['{name}', '{name}', '{{count}}']);
+});
+
+test('invalidates a regex translation when its UI context changes', () => {
+  const catalog = { exact: [], templates: [{ source: '^Step (\\d+)$', flags: '', key: 'Step {1}', hint: 'Progress counter', captureCount: 1 }] };
+  const first = buildThaiTranslationQueue({ catalog });
+  const changed = buildThaiTranslationQueue({ catalog: { ...catalog, templates: [{ ...catalog.templates[0], hint: 'Setup wizard' }] } });
+  assert.notEqual(first.tasks[0].id, changed.tasks[0].id);
+  assert.notEqual(first.tasks[0].sourceHash, changed.tasks[0].sourceHash);
+});

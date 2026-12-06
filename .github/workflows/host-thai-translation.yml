@@ -1,0 +1,177 @@
+name: Host Thai Translation
+
+on:
+  workflow_run:
+    workflows: [Upstream Monitor]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      batch_limit:
+        description: Maximum new draft strings in this run (1-100)
+        required: true
+        default: '50'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: host-thai-translation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout localization tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Fetch latest upstream catalog
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/yuhuan-dev/antigravity-usage-monitor.git || \
+            git remote set-url upstream https://github.com/yuhuan-dev/antigravity-usage-monitor.git
+          git fetch --no-tags upstream \
+            refs/heads/main:refs/remotes/upstream/main \
+            '+refs/heads/release/*:refs/remotes/upstream/release/*'
+          RELEASE_REF="$(git for-each-ref --format='%(refname:short)' refs/remotes/upstream/release \
+            | grep -E '^upstream/release/v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1 || true)"
+          CATALOG_REF="${RELEASE_REF:-upstream/main}"
+          git show "${CATALOG_REF}:host-i18n/sources/en-US.catalog.json" > "${RUNNER_TEMP}/upstream-en-US.catalog.json"
+          git show "${CATALOG_REF}:host-i18n/sources/ignore.json" > "${RUNNER_TEMP}/upstream-ignore.json"
+          echo "catalog_ref=$CATALOG_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Build latest Thai translation queue
+        run: |
+          node host-i18n/scripts/scan-thai-translation-work.mjs \
+            --catalog="${RUNNER_TEMP}/upstream-en-US.catalog.json" \
+            --ignore="${RUNNER_TEMP}/upstream-ignore.json" \
+            --out-dir="${RUNNER_TEMP}/host-thai-work"
+
+      - name: Restore translation progress from previous successful run
+        id: progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/host-thai-progress"
+          PROGRESS_FILE="${RUNNER_TEMP}/host-thai-progress/progress.json"
+          : > "${RUNNER_TEMP}/progress-restore.log"
+          # workflow_run receives a privileged token and API key. Its code is
+          # always checked out from the default branch, never the triggering SHA.
+          TRACK_BRANCH="${{ github.event.repository.default_branch }}"
+          PREVIOUS_RUN=0
+          for PAGE in 1 2 3 4; do
+            RUN_IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/host-thai-translation.yml/runs?branch=${TRACK_BRANCH}&status=success&per_page=100&page=${PAGE}" --jq '.workflow_runs[].id')"
+            while IFS= read -r RUN_ID; do
+              [[ -n "$RUN_ID" ]] || continue
+              if gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                --name host-thai-translation-progress \
+                --dir "${RUNNER_TEMP}/host-thai-progress" >/dev/null 2>&1 && [[ -s "$PROGRESS_FILE" ]]; then
+                PREVIOUS_RUN="$RUN_ID"
+                break 2
+              fi
+              rm -f "$PROGRESS_FILE"
+            done <<< "$RUN_IDS"
+          done
+          [[ -s "$PROGRESS_FILE" ]] || printf '{"schemaVersion":1,"processedIds":[]}\n' > "$PROGRESS_FILE"
+          echo "previous_run=$PREVIOUS_RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Select next untranslated batch
+        id: select
+        run: |
+          set -euo pipefail
+          node host-i18n/scripts/translation-progress.mjs select \
+            "${RUNNER_TEMP}/host-thai-work/th-TH-pending.json" \
+            "${RUNNER_TEMP}/host-thai-progress/progress.json" \
+            "${RUNNER_TEMP}/host-thai-work/selected.json" \
+            "${{ inputs.batch_limit || '50' }}" | tee "${RUNNER_TEMP}/selection.json"
+          SELECTED="$(node -p "JSON.parse(require('fs').readFileSync('${RUNNER_TEMP}/selection.json','utf8')).selected")"
+          echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
+
+      - name: Check translation provider configuration
+        id: provider
+        env:
+          TRANSLATION_API_KEY: ${{ secrets.TRANSLATION_API_KEY }}
+          TRANSLATION_API_BASE_URL: ${{ vars.TRANSLATION_API_BASE_URL }}
+          TRANSLATION_MODEL: ${{ vars.TRANSLATION_MODEL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$TRANSLATION_API_KEY" && -n "$TRANSLATION_API_BASE_URL" && -n "$TRANSLATION_MODEL" ]]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo 'Translation provider is not configured. Queue will be uploaded; no external API call will be made.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Generate Thai translation drafts
+        id: translate
+        if: steps.provider.outputs.configured == 'true' && steps.select.outputs.selected != '0'
+        continue-on-error: true
+        env:
+          TRANSLATION_API_KEY: ${{ secrets.TRANSLATION_API_KEY }}
+          TRANSLATION_API_BASE_URL: ${{ vars.TRANSLATION_API_BASE_URL }}
+          TRANSLATION_MODEL: ${{ vars.TRANSLATION_MODEL }}
+        run: |
+          node host-i18n/scripts/translate-thai-queue.mjs \
+            --queue="${RUNNER_TEMP}/host-thai-work/selected.json" \
+            --out-dir="${RUNNER_TEMP}/host-thai-drafts" \
+            --batch-size=10 --limit=100
+
+      - name: Advance progress for validated drafts only
+        if: always() && steps.provider.outputs.configured == 'true' && steps.select.outputs.selected != '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SELECTED="${{ steps.select.outputs.selected || '0' }}"
+          DRAFT_FILE="${RUNNER_TEMP}/host-thai-drafts/drafts-0-${SELECTED}.json"
+          if [[ -f "$DRAFT_FILE" ]]; then
+            node host-i18n/scripts/translation-progress.mjs record \
+              "${RUNNER_TEMP}/host-thai-progress/progress.json" \
+              "${RUNNER_TEMP}/host-thai-progress/progress-next.json" \
+              "$DRAFT_FILE"
+            mv "${RUNNER_TEMP}/host-thai-progress/progress-next.json" "${RUNNER_TEMP}/host-thai-progress/progress.json"
+          fi
+
+      - name: Upload queue and draft reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-thai-translation-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/host-thai-work/
+            ${{ runner.temp }}/host-thai-drafts/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Upload translation progress
+        if: always() && steps.provider.outputs.configured == 'true' && steps.select.outputs.selected != '0' && hashFiles(format('{0}/host-thai-progress/progress.json', runner.temp)) != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-thai-translation-progress
+          path: ${{ runner.temp }}/host-thai-progress/progress.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Summarize translation run
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## Host Thai Translation'
+            echo "- Upstream catalog: ${{ steps.upstream.outputs.catalog_ref }}"
+            echo "- New tasks selected: ${{ steps.select.outputs.selected || '0' }}"
+            echo "- Provider configured: ${{ steps.provider.outputs.configured || 'false' }}"
+            echo '- Approval: human review required; no Host Thai Pack is generated or published.'
+          } >> "$GITHUB_STEP_SUMMARY"

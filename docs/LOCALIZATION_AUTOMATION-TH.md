@@ -65,3 +65,13 @@
 - GitHub Actions Run #47672892738 ผ่าน Ubuntu/macOS/Windows
 - สร้างและอัปโหลด artifact `host-thai-translation-queue` สำเร็จ ขนาด 631,970 bytes
 - Artifact เป็นคิวงานแปลเท่านั้น ไม่ใช่คำแปลที่อนุมัติแล้ว และไม่ใช่ Host Thai Pack
+
+## Provider-neutral automatic draft pipeline
+
+- `translate-thai-queue.mjs` เรียก OpenAI-compatible Chat Completions endpoint โดยใช้ `TRANSLATION_API_KEY`, `TRANSLATION_API_BASE_URL` และ `TRANSLATION_MODEL`
+- `.github/workflows/host-thai-translation.yml` ทำงานหลัง Upstream Monitor สำเร็จ หรือสั่งด้วย `workflow_dispatch`; จำกัด 50 งานต่อรอบ แบ่ง API batch ละ 10 งาน
+- ใช้ Artifact `host-thai-translation-progress` เก็บ ID ของงานที่สร้าง Draft แล้ว เพื่อให้รอบถัดไปทำงานต่อโดยไม่แปลซ้ำ และ Artifact `host-thai-translation-<run-id>` เก็บคิว/Draft 90 วัน
+- หากยังไม่มี Secret/Variables ครบ Workflow จะอัปโหลดคิวและไม่เรียก API ใด ๆ
+- `approve-thai-drafts.mjs` อนุมัติได้เฉพาะ task IDs ที่ระบุชัดเจน ต้องมี `--approve` และ reviewer identity; ตรวจ placeholder/regex ซ้ำก่อนสร้างไฟล์ Translation Memory ใหม่
+- Draft/Review ไม่ใช่ Approved และไม่สร้าง Host Thai Pack, commit หรือ merge อัตโนมัติ
+- ณ วันที่ 2026-12-06 ตรวจ GitHub Repository แล้ว ยังไม่มี `TRANSLATION_API_KEY`, `TRANSLATION_API_BASE_URL` หรือ `TRANSLATION_MODEL` ตั้งค่าไว้

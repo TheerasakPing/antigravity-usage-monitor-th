@@ -116,3 +116,12 @@ Upstream เพิ่ม Frontend/Backend ownership checks และ committed b
 - ห้ามรับ Thai fallback เป็นอังกฤษ/จีน
 - ห้ามเปิด Host Thai Pack ก่อนแปล Catalog และ dynamic patterns ครบ
 - ห้ามประกาศ v1.6.0 production-ready ก่อนผ่าน CI และ runtime acceptance
+
+
+## Host Thai automation follow-up (2026-12-06)
+
+- Added provider-neutral OpenAI-compatible draft runner, progress tracking, explicit approval tool, and scheduled workflow chaining after Upstream Monitor.
+- Added strict duplicate placeholder, double-brace, named capture-group, positional capture-reference, and pattern-context provenance checks.
+- Host Thai automation tests: 21 passed locally; no provider API was called.
+- GitHub repository has no `TRANSLATION_API_KEY`, `TRANSLATION_API_BASE_URL`, or `TRANSLATION_MODEL` configured yet.
+- Workflow files remain on `integration/upstream-v1.6.0`; they are not active on the default branch until an approved merge.
