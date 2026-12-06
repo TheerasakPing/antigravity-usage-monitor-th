@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS_SCHEMA, createDefaultSettingsObject, normalizeFullSettings } from '../backend/settings-schema.mjs';
-import { LOGIN_CALLBACK_COPY } from '../backend/account-login.mjs';
-import { CLI_STATUS_COPY, formatCliStatusLineCapsule } from '../backend/cli-statusline-config.mjs';
-import { STANDALONE_LOCALE_COPY, resolveStandaloneRequestLocale, localizeStandaloneIndexHtml } from '../backend/standalone-server.mjs';
+import { DEFAULT_SETTINGS_SCHEMA, createDefaultSettingsObject, normalizeFullSettings } from '../backend/settings/schema.mjs';
+import { LOGIN_CALLBACK_COPY } from '../backend/accounts/login.mjs';
+import { CLI_STATUS_COPY } from '../backend/cli/terminal.mjs';
+import { formatCliStatusLineCapsule } from '../backend/cli/render.mjs';
+import { STANDALONE_LOCALE_COPY, resolveStandaloneRequestLocale, localizeStandaloneIndexHtml } from '../backend/runtime/standalone-server.mjs';
 import { LOCALE_DEFAULT_CURRENCY, resolveEffectiveCurrency } from '../shared/currency-catalog.mjs';
 import { normalizeLanguageSetting, resolveLocaleFromLanguageTag } from '../shared/settings-normalization.mjs';
 import { I18N_DICTIONARIES, getEffectiveLocale, setI18nLanguage, t } from '../src/i18n/index.js';

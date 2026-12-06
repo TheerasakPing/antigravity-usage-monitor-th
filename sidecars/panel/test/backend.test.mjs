@@ -5,14 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {backendHarness} from './backend-harness.mjs';
-import {
-  getNodeSqliteDatabaseSync,
-  parseAnnotationPbtxtTitle,
-  readAnnotationTitleForCascade,
-  readLocalSqliteTrajectory,
-  readLocalSummaryIndex,
-} from '../backend/cli-sqlite-reader.mjs';
-import { writeTrajectoryCacheFile } from '../backend/trajectory-cache-file.mjs';
+import { getNodeSqliteDatabaseSync } from '../backend/storage/sqlite/client.mjs';
+import { parseAnnotationPbtxtTitle, readAnnotationTitleForCascade, readLocalSummaryIndex } from '../backend/storage/sqlite/native-summary.mjs';
+import { readLocalSqliteTrajectory } from '../backend/storage/sqlite/native-trajectory.mjs';
+import { writeTrajectoryCacheFile } from '../backend/storage/cache/file-writer.mjs';
 
 const raw={trajectory:{steps:[{status:'CORTEX_STEP_STATUS_DONE',metadata:{
   createdAt:'2026-01-01T00:00:00Z',finishedGeneratingAt:'2026-01-01T00:00:10Z',
@@ -666,7 +662,7 @@ test('cached incomplete timing is refreshed once without invalidating completed 
     ...structuredClone(raw.trajectory.steps[0]),
     status: 'CORTEX_STEP_STATUS_CLEARED',
   };
-  const { extractModelSteps } = await import('../trajectory-metrics.mjs');
+  const { extractModelSteps } = await import('../backend/metrics/model-steps.mjs');
   const [completed] = extractModelSteps(raw.trajectory.steps, raw.trajectory.generatorMetadata);
   const [incomplete] = extractModelSteps([{ ...incompleteStep, status: 'CORTEX_STEP_STATUS_GENERATING' }]);
   const cacheEntry = (step) => ({
@@ -744,7 +740,8 @@ test('display step revisions omit only matching rows and invalidate on timing ch
 });
 
 test('telemetry reuses display rows only for a matching revision', async (t) => {
-  const { fetchTelemetry, telemetryStore } = await import('../src/store/telemetryStore.js');
+  const { fetchTelemetry } = await import('../src/store/telemetryActions.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   const previousTelemetry = telemetryStore.getState().telemetry;
   t.after(() => telemetryStore.setState({ telemetry: previousTelemetry }));
   const recentSteps = [{ stepIndex: 1, tokPerSec: 20 }];
@@ -804,7 +801,7 @@ test('display telemetry omits a matching conversation list and resends renamed s
 });
 
 test('the panel restores unchanged conversations and recovers from a list revision mismatch', async (t) => {
-  const { fetchTelemetry, resetTelemetryForEndpointSwitch } = await import('../src/store/telemetryStore.js');
+  const { fetchTelemetry, resetTelemetryForEndpointSwitch } = await import('../src/store/telemetryActions.js');
   resetTelemetryForEndpointSwitch();
   t.after(resetTelemetryForEndpointSwitch);
   let response = { conversationsRevision: 'test-list', conversations: [{ cascadeId: 'live', title: 'Session' }] };
@@ -842,7 +839,7 @@ test('simultaneous ranges share the trajectory scan while keeping their own tota
 });
 
 test('cached usage follows rolling boundaries and reprices unchanged steps', async () => {
-  const { extractModelSteps } = await import('../trajectory-metrics.mjs');
+  const { extractModelSteps } = await import('../backend/metrics/model-steps.mjs');
   const [step] = extractModelSteps(raw.trajectory.steps, raw.trajectory.generatorMetadata);
   const modelKey = 'test-metered-model';
   let now = Date.parse('2026-03-08T07:00:00Z');
@@ -871,11 +868,13 @@ test('cached usage follows rolling boundaries and reprices unchanged steps', asy
   const first = await build();
   assert.equal(first.consumption.account.totalTokens, 900);
   assert.equal(first.consumption.account.costUsd, 0.09);
+  assert.equal(first.conversations[0].sessionCostUsd, 0.18);
 
   now += 1;
   const crossing = await build();
   assert.equal(crossing.consumption.account.totalTokens, 920);
   assert.equal(crossing.consumption.account.calls, 1);
+  assert.equal(crossing.conversations[0].sessionCostUsd, 0.18);
 
   now += 1;
   h.state.localCatalog = priceCatalog(1000);
@@ -884,15 +883,11 @@ test('cached usage follows rolling boundaries and reprices unchanged steps', asy
   assert.equal(repriced.consumption.account.totalTokens, 920);
   assert.equal(repriced.consumption.account.costUsd, 0.92);
   assert.equal(repriced.activeConversation.recentSteps[0].costUsd, 0.92);
+  assert.equal(repriced.conversations[0].sessionCostUsd, 1.82);
 });
 
 test('modelBreakdown exposes avgTtftSec, cacheHitPct, and subagent scoped breakdowns + fit math helpers', async () => {
-  const {
-    computeLinearFit,
-    computePublicationFit,
-    getStepModelGroupKey,
-    toChronologicalSteps,
-  } = await import('../src/components/charts/SessionStepCharts.js');
+  const { computeLinearFit, computePublicationFit, getStepModelGroupKey, toChronologicalSteps } = await import('../src/components/charts/stepChartMath.js');
 
   // 1. Verify OLS + publication LOESS + 95% CI confidence band & [0, 100] cache bounds
   const olsExact = computeLinearFit([10, 20, 30, 40]);
@@ -1043,8 +1038,9 @@ test('modelBreakdown exposes avgTtftSec, cacheHitPct, and subagent scoped breakd
 });
 
 test('saving preferences sends the same legacy values normalized by the backend', async (t) => {
-  const { saveSettingsPatch, stopAsyncTelemetryLoop, telemetryStore } =
-    await import('../src/store/telemetryStore.js');
+  const { saveSettingsPatch } = await import('../src/store/settingsActions.js');
+  const { stopAsyncTelemetryLoop } = await import('../src/store/telemetryActions.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   const h = backendHarness({ settings: { themeAccent: 'blue' } });
   let savedSettings = JSON.parse(JSON.stringify(h.loadSettings()));
   const previousTelemetry = telemetryStore.getState().telemetry;
@@ -1136,7 +1132,12 @@ test('preferences schema defaults match pre-refactor UI, migrate legacy none slo
   assert.equal(def.showStepAgentBadge, true);
   assert.equal(def.showStepSpeedColor, false);
   assert.equal(def.showStepFilterToolbar, false);
-  assert.deepEqual([...def.stepTableColumns], ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost']);
+  assert.equal(def.capsuleHoverMode, 'slot');
+  assert.equal(def.hoverSyncOverviewMetrics, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(def.hoverModuleConfigs)), {
+    context: { legendMode: 'detailed_list', showFreeChannel: true },
+  });
+  assert.deepEqual([...def.stepTableColumns], ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost', 'time']);
   assert.deepEqual({ ...def.modelContextWindows }, {});
 
   // 2. Legacy 3-slot ['context', 'none', 'quota_auto'] migrates cleanly to 2-item ['context', 'quota_auto']
@@ -1886,7 +1887,7 @@ test('Antigravity CLI annotations.pbtxt + SQLite trajectory reader recovers titl
     assert.equal(decoded.generatorMetadata[0].chatModel.modelDisplayName, 'Gemini 4 Hydrogen (Medium)');
 
     // End-to-end verification in isolated child process with ANTIGRAVITY_GEMINI_DIR
-    const builderUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
+    const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
     const rawOut = execFileSync(
       process.execPath,
       [
@@ -1946,7 +1947,7 @@ test('Antigravity CLI annotations.pbtxt + SQLite trajectory reader recovers titl
 test('CLI snapshot writes only on content changes, heartbeat expiry, or missing disk state', (t) => {
   const dataDir = mkdtempSync(fileURLToPath(new URL('./.cli-snapshot-', import.meta.url)));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const builderUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
+  const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
   const script = `
     import assert from 'node:assert/strict';
     import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -2475,7 +2476,7 @@ test('provisions Antigravity CLI statusLine safely and renders live capsule from
     assert.ok(limitAnsiOut.replace(/\x1b\[[0-9;]*m/g, '').includes(' 上下文 92% '));
 
     // Verify real non-test.invalid buildTelemetryPayload writes cli-status-snapshot.json cleanly without throwing
-    const builderUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
+    const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
     execFileSync(
       process.execPath,
       [
@@ -2834,12 +2835,107 @@ test('CLI statusLine v1.5.4 upgrades: /statusline inline flags, preserved manage
         encoding: 'utf8',
       }
     ).trim();
-    assert.equal(inlineOut, 'Idle | 5h 91% | Ctx 19%');
+    assert.equal(inlineOut, 'Idle | Q 91% | Ctx 19%');
+
+    // 8b. quota_auto prefix reflects actual tightest window (weekly vs 5h vs unknown stdin fallback) across locales
+    const autoWeeklyEn = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 82, weeklyRemainingPct: 24 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'en-US', color: false }
+    );
+    assert.equal(autoWeeklyEn, 'Wk 24%');
+
+    const autoWeeklyZh = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 82, weeklyRemainingPct: 24 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'zh-CN', color: false }
+    );
+    assert.equal(autoWeeklyZh, '周 24%');
+
+    const autoWeeklyOnlyEn = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: null, weeklyRemainingPct: 42 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'en-US', color: false }
+    );
+    assert.equal(autoWeeklyOnlyEn, 'Wk 42%');
+
+    const auto5hEn = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 35, weeklyRemainingPct: 75 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'en-US', color: false }
+    );
+    assert.equal(auto5hEn, '5h 35%');
+
+    const auto5hRu = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 35, weeklyRemainingPct: 75 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'ru-RU', color: false }
+    );
+    assert.equal(auto5hRu, '5ч 35%');
+
+    const autoUnknownRu = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 68, windowUnknown: true } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'ru-RU', color: false }
+    );
+    assert.equal(autoUnknownRu, 'Q 68%');
+
+    const autoWeeklyVi = h.formatCliStatusLineCapsule(
+      {
+        hasTelemetry: true,
+        quotas: { activePool: { remainingPct: 60, weeklyRemainingPct: 60 } },
+      },
+      { slots: ['quota_auto'], showMultiSession: false, language: 'vi-VN', color: false }
+    );
+    assert.equal(autoWeeklyVi, 'T 60%');
+
+    // 8c. Fresh snapshot with empty/null quota pools must fall back to live stdin.quota instead of showing Quota --
+    const { buildMergedCliCapsuleContext } = await import('../cli-statusline.mjs');
+    const emptySnapCtx = buildMergedCliCapsuleContext({
+      nowMs: 1_700_000_005_000,
+      stdinData: {
+        agent_state: 'idle',
+        model: { display_name: 'Gemini 4 Neon (High)' },
+        quota: { Gemini: { remaining_fraction: 0.73 } },
+      },
+      snapshot: {
+        updatedAtMs: 1_700_000_000_000,
+        quotas: {
+          activePool: { poolKey: 'Gemini', isAvailable: false, remainingPct: null, weeklyRemainingPct: null },
+          pools: [
+            { poolKey: 'Gemini', isAvailable: false, remainingPct: null, weeklyRemainingPct: null },
+            { poolKey: 'Claude & GPT', isAvailable: false, remainingPct: null, weeklyRemainingPct: null },
+          ],
+          weekly: { remainingPct: null },
+        },
+      },
+    });
+    assert.equal(emptySnapCtx.quotas?.activePool?.remainingPct, 73);
+    assert.equal(emptySnapCtx.quotas?.activePool?.windowUnknown, true);
+    assert.equal(
+      h.formatCliStatusLineCapsule(emptySnapCtx, {
+        slots: ['quota_auto'],
+        showMultiSession: false,
+        language: 'en-US',
+        color: false,
+      }),
+      'Q 73%'
+    );
 
     // 9. Runtime CLI installation & status detection (strictly gated on antigravity-cli dir) + forceReplaceCustom recovery
-    const { ensureCliStatusLineConfigured, getCliStatusLineRuntimeStatus } = await import(
-      '../backend/cli-statusline-config.mjs'
-    );
+    const { ensureCliStatusLineConfigured, getCliStatusLineRuntimeStatus } = await import('../backend/cli/install.mjs');
     const missingStatus = getCliStatusLineRuntimeStatus({
       env: { ANTIGRAVITY_GEMINI_DIR: join(tempRoot, 'nonexistent-gemini') },
     });
@@ -3020,7 +3116,7 @@ test('v1.5 feedback settings schema: custom token combo DSL, 3-way model display
 
   // 4. Real Worker isolate (`sidecar-worker.mjs`) handles API IPC & graceful shutdown without parent exit
   const workerTemp = mkdtempSync(fileURLToPath(new URL('./.worker-test-', import.meta.url)));
-  const workerUrl = new URL('../backend/sidecar-worker.mjs', import.meta.url);
+  const workerUrl = new URL('../backend/runtime/sidecar-worker.mjs', import.meta.url);
   const worker = new Worker(workerUrl, {
     env: {
       ...process.env,
@@ -3211,12 +3307,8 @@ test('scope=consumption and scope=consumption-presets bypass matchesConv, >30s i
   );
 
   // Verify frontend selectConsumptionTimeRange sends scope=consumption without force=1
-  const {
-    clearConsumptionRangeCache,
-    selectConsumptionTimeRange,
-    stopAsyncTelemetryLoop,
-    telemetryStore,
-  } = await import('../src/store/telemetryStore.js');
+  const { clearConsumptionRangeCache, selectConsumptionTimeRange, stopAsyncTelemetryLoop } = await import('../src/store/telemetryActions.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   const prevRange = telemetryStore.getState().selectedTimeRange;
   const requestedUrls = [];
   t.after(() => {
@@ -3400,13 +3492,8 @@ test('scope=conversation switches sessions with zero LS RPCs, preserves usageRev
   assert.equal(fullClaude.consumption.session.calls, 2);
 
   // 5. Frontend selectConversation: first switch hits scope=conversation; repeat switch hits 0ms client cache + rehydrates stepsUnchanged
-  const {
-    clearConsumptionRangeCache,
-    clearConversationViewCache,
-    selectConversation,
-    stopAsyncTelemetryLoop,
-    telemetryStore,
-  } = await import('../src/store/telemetryStore.js');
+  const { clearConsumptionRangeCache, clearConversationViewCache, selectConversation, stopAsyncTelemetryLoop } = await import('../src/store/telemetryActions.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   const prevTel = telemetryStore.getState().telemetry;
   const prevSel = telemetryStore.getState().selectedConversationId;
   t.after(() => {
@@ -3466,11 +3553,7 @@ test('scope=conversation switches sessions with zero LS RPCs, preserves usageRev
 });
 
 test('CLI statusLine supports --style pill|bar|compact switching, flag persistence, and --json snapshot output', async () => {
-  const {
-    buildCliJsonStatusOutput,
-    formatCliStatusLineCapsule,
-    normalizeCliStatusLineGaugeStyle,
-  } = await import('../backend/cli-statusline-config.mjs');
+  const { buildCliJsonStatusOutput, formatCliStatusLineCapsule, normalizeCliStatusLineGaugeStyle } = await import('../backend/cli/render.mjs');
   const {
     parseCliStatusLineArgs,
     buildPersistableStatusLineFlags,
@@ -4123,4 +4206,125 @@ test('executeSettingsAction preserves 1-row mixed Bento layout when adding/reord
   );
   assert.equal(r5.overviewMetricTextMode, 'none');
   assert.equal(r5.hoverMetricTextMode, 'both');
+});
+
+test('CLI statusLine preserves multi-session LRU memo entries and uses short SQLite busy_timeout', async () => {
+  const { resolveCliLocalSessionMetrics } = await import('../cli-statusline.mjs');
+  const { computeSqliteWalSig } = await import('../backend/storage/sqlite/client.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { tmpdir } = await import('node:os');
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'ag-um-cli-memo-lru-'));
+  const origDataDir = process.env.USAGE_MONITOR_DATA_DIR;
+  try {
+    const cliRoot = join(tempRoot, 'antigravity-cli');
+    const convDir = join(cliRoot, 'conversations');
+    const dataDir = join(tempRoot, 'data');
+    mkdirSync(convDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+    process.env.USAGE_MONITOR_DATA_DIR = dataDir;
+
+    const cidA = '11111111-1111-4111-8111-111111111111';
+    const cidB = '22222222-2222-4222-8222-222222222222';
+    const createEmptyCliDb = (dbPath) => {
+      const db = new DatabaseSync(dbPath);
+      db.exec('PRAGMA journal_mode = WAL;');
+      db.exec('CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);');
+      db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, data BLOB);');
+      db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      db.close();
+    };
+    const dbA = join(convDir, `${cidA}.db`);
+    const dbB = join(convDir, `${cidB}.db`);
+    createEmptyCliDb(dbA);
+    createEmptyCliDb(dbB);
+
+    const memoFile = join(dataDir, 'cli-statusline-traj-memo.json');
+    const sigA = computeSqliteWalSig(dbA).sig;
+    const sigB = computeSqliteWalSig(dbB).sig;
+
+    // 1. Legacy single-slot memo for cidA is transparently read and preserved when cidB writes
+    writeFileSync(
+      memoFile,
+      JSON.stringify({
+        targetKey: `v1::${cidA}::${sigA}`,
+        metrics: { found: true, stepCount: 7, tps: 88.5, usedPct: 31 },
+        otherWaiting: {},
+      }),
+      'utf8'
+    );
+
+    const hitLegacyA = resolveCliLocalSessionMetrics({
+      cliRoot,
+      stdinData: { conversation_id: cidA },
+      nowMs: 1_700_000_001_000,
+    });
+    assert.equal(hitLegacyA.found, true);
+    assert.equal(hitLegacyA.tps, 88.5);
+    assert.equal(hitLegacyA.stepCount, 7);
+
+    // 2. Writing cidB migrates to v2 multi-session entries without evicting cidA
+    resolveCliLocalSessionMetrics({
+      cliRoot,
+      stdinData: { conversation_id: cidB },
+      nowMs: 1_700_000_002_000,
+    });
+
+    const migratedMemo = JSON.parse(readFileSync(memoFile, 'utf8'));
+    assert.equal(migratedMemo.version, 2);
+    assert.equal(migratedMemo.entries[cidA]?.targetKey, `v1::${cidA}::${sigA}`);
+    assert.equal(migratedMemo.entries[cidA]?.metrics?.tps, 88.5);
+    assert.equal(migratedMemo.entries[cidB]?.targetKey, `v1::${cidB}::${sigB}`);
+
+    // 3. Alternating back to cidA still hits the cached sentinel metrics without re-parsing SQLite
+    const hitAfterB = resolveCliLocalSessionMetrics({
+      cliRoot,
+      stdinData: { conversation_id: cidA },
+      nowMs: 1_700_000_003_000,
+    });
+    assert.equal(hitAfterB.found, true);
+    assert.equal(hitAfterB.tps, 88.5);
+    assert.equal(hitAfterB.usedPct, 31);
+
+    // 4. Short busy_timeout (150ms) and single attempt propagate through cli-sqlite-reader helpers
+    const { readLocalSummaryIndex } = await import('../backend/storage/sqlite/native-summary.mjs');
+  const { readLocalSqliteParentLink, readLocalSqliteLiveTail } = await import('../backend/storage/sqlite/native-live.mjs');
+  const { readLocalSqliteTrajectory } = await import('../backend/storage/sqlite/native-trajectory.mjs');
+    const seenPragmas = [];
+    let openCalls = 0;
+    const origGlobalDb = globalThis.DatabaseSync;
+    try {
+      globalThis.DatabaseSync = class MockBusyDb {
+        constructor() {
+          openCalls += 1;
+        }
+        exec(sql) {
+          seenPragmas.push(String(sql));
+        }
+        prepare() {
+          throw new Error('SQLITE_BUSY: database is locked');
+        }
+        close() {}
+      };
+      const summariesDb = join(cliRoot, 'conversation_summaries.db');
+      createEmptyCliDb(summariesDb);
+      readLocalSummaryIndex([cliRoot], { busyTimeoutMs: 150, maxAttempts: 1 });
+      readLocalSqliteParentLink(dbA, { busyTimeoutMs: 150, maxAttempts: 1 });
+      readLocalSqliteLiveTail(dbA, 16, { busyTimeoutMs: 150, maxAttempts: 1 });
+      readLocalSqliteTrajectory(dbA, { cascadeId: cidA, busyTimeoutMs: 150, maxAttempts: 1 });
+    } finally {
+      if (origGlobalDb === undefined) delete globalThis.DatabaseSync;
+      else globalThis.DatabaseSync = origGlobalDb;
+    }
+    assert.equal(openCalls, 4, 'Each reader performs only 1 attempt under SQLITE_BUSY when maxAttempts=1');
+    assert.equal(
+      seenPragmas.filter((s) => s.includes('busy_timeout = 150')).length,
+      4,
+      'Each reader applies PRAGMA busy_timeout = 150'
+    );
+  } finally {
+    if (origDataDir === undefined) delete process.env.USAGE_MONITOR_DATA_DIR;
+    else process.env.USAGE_MONITOR_DATA_DIR = origDataDir;
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
 });

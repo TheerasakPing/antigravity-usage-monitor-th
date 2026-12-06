@@ -13,13 +13,14 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  isDirectEntryScript,
   readBridgeLeaseSync,
   resolveBridgeLeaseFilePath,
   resolveSharedSidecarDataDir,
-} from './backend/bridge-paths.mjs';
+} from './backend/core/paths.mjs';
 
 const PANEL_DIR = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_MANIFEST_PATH = join(dirname(dirname(PANEL_DIR)), 'plugin.json');
@@ -641,6 +642,9 @@ function startMcpHostSupervisor() {
     }
   }
 
+  const MAX_MCP_HEADER_BYTES = 8 * 1024;
+  const MAX_MCP_BODY_BYTES = 1024 * 1024;
+
   function drainInputBuffer() {
     while (rawBuffer.length > 0) {
       const preview = rawBuffer.subarray(0, Math.min(rawBuffer.length, 64)).toString('utf8');
@@ -650,7 +654,16 @@ function startMcpHostSupervisor() {
         const lfSepIdx = sepIdx < 0 ? rawBuffer.indexOf('\n\n') : -1;
         const headerEnd = sepIdx >= 0 ? sepIdx : lfSepIdx;
         const sepLen = sepIdx >= 0 ? 4 : 2;
-        if (headerEnd < 0) return;
+        if (headerEnd < 0) {
+          if (rawBuffer.length > MAX_MCP_HEADER_BYTES) {
+            rawBuffer = Buffer.alloc(0);
+          }
+          return;
+        }
+        if (headerEnd > MAX_MCP_HEADER_BYTES) {
+          rawBuffer = rawBuffer.subarray(headerEnd + sepLen);
+          continue;
+        }
 
         const headerStr = rawBuffer.subarray(0, headerEnd).toString('utf8');
         const lenMatch = headerStr.match(/Content-Length:\s*(\d+)/i);
@@ -659,6 +672,10 @@ function startMcpHostSupervisor() {
           continue;
         }
         const contentLen = Number(lenMatch[1]);
+        if (!Number.isSafeInteger(contentLen) || contentLen < 0 || contentLen > MAX_MCP_BODY_BYTES) {
+          rawBuffer = Buffer.alloc(0);
+          return;
+        }
         const totalFrameLen = headerEnd + sepLen + contentLen;
         if (rawBuffer.length < totalFrameLen) return;
 
@@ -673,7 +690,16 @@ function startMcpHostSupervisor() {
       }
 
       const nlIdx = rawBuffer.indexOf(0x0a);
-      if (nlIdx < 0) return;
+      if (nlIdx < 0) {
+        if (rawBuffer.length > MAX_MCP_BODY_BYTES) {
+          rawBuffer = Buffer.alloc(0);
+        }
+        return;
+      }
+      if (nlIdx > MAX_MCP_BODY_BYTES) {
+        rawBuffer = rawBuffer.subarray(nlIdx + 1);
+        continue;
+      }
       const lineStr = rawBuffer.subarray(0, nlIdx).toString('utf8').trim();
       rawBuffer = rawBuffer.subarray(nlIdx + 1);
       if (!lineStr) continue;
@@ -718,8 +744,7 @@ function startMcpHostSupervisor() {
     });
 }
 
-const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
-if (invokedPath && invokedPath === fileURLToPath(import.meta.url)) {
+if (isDirectEntryScript(import.meta.url)) {
   startMcpHostSupervisor();
 }
 

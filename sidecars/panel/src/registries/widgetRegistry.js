@@ -10,18 +10,41 @@ import {
   areSlotListsEqual,
   createClickSuppressor,
   createDropSettleAnimator,
-  h,
   isInteractiveDragTarget,
-  patchAttr,
-  patchClasses,
   startLinearDragReorder,
-} from '../core/domPatch.js';
+} from '../core/drag.js';
+import { h, patchAttr, patchClasses } from '../core/domPatch.js';
 import { createSvgIcon } from '../icons/SvgIcon.js';
 import { ContextWindowWidget } from '../components/widgets/ContextWindowWidget.js';
 import { LiveActivityWidget } from '../components/widgets/LiveActivityWidget.js';
 import { MetricMatrixWidget } from '../components/widgets/MetricMatrixWidget.js';
 import { QuotaPoolsWidget } from '../components/widgets/QuotaPoolsWidget.js';
 import { t } from '../i18n/index.js';
+import { uiStore } from '../store/uiStore.js';
+import { selectConversation } from '../store/telemetryActions.js';
+
+function isSubEditableTarget(target, boundaryEl) {
+  let cur = target;
+  while (cur && cur !== boundaryEl) {
+    if (
+      cur.classList?.contains?.('is-canvas-sub-editable') ||
+      cur.classList?.contains?.('canvas-sub-restore-bar') ||
+      cur.hasAttribute?.('data-sub-part')
+    ) {
+      return true;
+    }
+    cur = cur.parentElement || cur.parentNode || null;
+  }
+  return false;
+}
+
+function releaseWidget(inst) {
+  try {
+    inst.destroy();
+  } catch (error) {
+    console.error('Overview widget cleanup failed', error);
+  }
+}
 
 export const OVERVIEW_WIDGET_KEYS = OVERVIEW_MODULE_KEYS;
 
@@ -33,6 +56,7 @@ export const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
       mode,
       isVisibleFn,
       preview,
+      singleMetricKey,
       getCtxAgentId,
       onPreviewMetrics,
       onReorderMetrics,
@@ -48,6 +72,7 @@ export const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
         mode,
         isVisibleFn,
         preview,
+        singleMetricKey,
         getCtxAgentId,
         onPreviewMetrics,
         onReorderMetrics,
@@ -63,32 +88,94 @@ export const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
   context: {
     key: 'context',
     labelKey: 'module.context',
-    create: ({ mode, isVisibleFn, preview, getCtxAgentId, setCtxAgentId }) =>
+    create: ({
+      mode,
+      isVisibleFn,
+      preview,
+      previewEditable,
+      hoverInteractive,
+      getCtxAgentId,
+      setCtxAgentId,
+      onLayoutChange,
+      onClickSubElement,
+      onRestoreSubElement,
+    }) =>
       ContextWindowWidget({
+        mode,
         interactiveInspector: mode !== 'hover',
+        hoverInteractive,
         isVisibleFn,
         preview,
+        previewEditable,
         getCtxAgentId,
         setCtxAgentId,
+        onLayoutChange,
+        onClickSubElement: onClickSubElement
+          ? (partKey, el, extra) => onClickSubElement('context', partKey, el, extra)
+          : undefined,
+        onRestoreSubElement: onRestoreSubElement
+          ? (restoreKey, extra) => onRestoreSubElement('context', restoreKey, extra)
+          : undefined,
       }),
   },
   quotas: {
     key: 'quotas',
     labelKey: 'module.quotas',
-    create: ({ mode }) =>
+    create: ({
+      mode,
+      preview,
+      previewEditable,
+      hoverInteractive,
+      filterPoolFamily,
+      onClickSubElement,
+      onRestoreSubElement,
+    }) =>
       QuotaPoolsWidget({
+        mode,
         compactHover: mode === 'hover',
+        hoverInteractive,
+        preview,
+        previewEditable,
+        filterPoolFamily,
+        onClickSubElement: onClickSubElement
+          ? (partKey, el, extra) => onClickSubElement('quotas', partKey, el, extra)
+          : undefined,
+        onRestoreSubElement: onRestoreSubElement
+          ? (restoreKey, extra) => onRestoreSubElement('quotas', restoreKey, extra)
+          : undefined,
       }),
   },
   live_tasks: {
     key: 'live_tasks',
     labelKey: 'module.live_tasks',
-    create: ({ mode, isVisibleFn, preview, getCtxAgentId }) =>
+    create: ({
+      mode,
+      isVisibleFn,
+      preview,
+      previewEditable,
+      hoverInteractive,
+      getCtxAgentId,
+      onClickSubElement,
+      onRestoreSubElement,
+    }) =>
       LiveActivityWidget({
+        mode,
         interactive: mode !== 'hover',
+        hoverInteractive,
         isVisibleFn,
         preview,
+        previewEditable,
         getCtxAgentId,
+        onClickSubElement: onClickSubElement
+          ? (partKey, el, extra) => onClickSubElement('live_tasks', partKey, el, extra)
+          : undefined,
+        onRestoreSubElement: onRestoreSubElement
+          ? (restoreKey, extra) => onRestoreSubElement('live_tasks', restoreKey, extra)
+          : undefined,
+        onSwitchSession: (cascadeId) => {
+          uiStore.setState({ selectedAgentScope: 'all', ctxInspectorAgentId: 'auto' });
+          void selectConversation(cascadeId);
+        },
       }),
   },
 });
@@ -115,13 +202,18 @@ export function createDynamicWidgetHost({
   containerEl,
   mode = 'overview',
   preview = false,
+  previewEditable = false,
+  hoverInteractive = false,
   isVisibleFn = () => true,
   initialModuleKeys = [],
   getCtxAgentId: customGetCtxAgentId = undefined,
   setCtxAgentId: customSetCtxAgentId = undefined,
+  onLayoutChange = undefined,
   onPreviewModules = undefined,
   onReorderModules = undefined,
   onClickModule = undefined,
+  onClickSubElement = undefined,
+  onRestoreSubElement = undefined,
   onPreviewMetrics = undefined,
   onReorderMetrics = undefined,
   onPreviewMetricSizes = undefined,
@@ -151,7 +243,7 @@ export function createDynamicWidgetHost({
       ? customGetCtxAgentId
       : preview
         ? () => previewCtxAgentId
-        : undefined;
+        : () => uiStore.getState().ctxInspectorAgentId;
   const setCtxAgentId =
     typeof customSetCtxAgentId === 'function'
       ? customSetCtxAgentId
@@ -164,7 +256,7 @@ export function createDynamicWidgetHost({
               }
             }
           }
-        : undefined;
+        : (nextId) => uiStore.setState({ ctxInspectorAgentId: nextId });
 
   function resetModuleDragVisuals() {
     patchClasses(containerEl, { 'is-dragging-modules': false });
@@ -304,9 +396,7 @@ export function createDynamicWidgetHost({
     }
     const menuBtn = moduleMenuBtns.get(key);
     if (menuBtn) {
-      try {
-        menuBtn.remove?.();
-      } catch {}
+      menuBtn.remove?.();
       moduleMenuBtns.delete(key);
     }
   }
@@ -343,7 +433,9 @@ export function createDynamicWidgetHost({
     if (hasModuleReorder) {
       const onPointerDown = (e) => {
         if (currentKeys.length <= 1 || (e && e.button != null && e.button !== 0)) return;
-        if (isInteractiveDragTarget(e?.target, moduleEl)) return;
+        if (isInteractiveDragTarget(e?.target, moduleEl) || isSubEditableTarget(e?.target, moduleEl)) {
+          return;
+        }
         e?.preventDefault?.();
         startModuleDrag(e, key);
       };
@@ -353,7 +445,9 @@ export function createDynamicWidgetHost({
     if (hasModuleClick && key !== 'metrics') {
       const onClick = (e) => {
         if (clickSuppressor.consume()) return;
-        if (isInteractiveDragTarget(e?.target, moduleEl)) return;
+        if (isInteractiveDragTarget(e?.target, moduleEl) || isSubEditableTarget(e?.target, moduleEl)) {
+          return;
+        }
         e?.stopPropagation?.();
         const curIdx = currentKeys.indexOf(key);
         if (curIdx >= 0) {
@@ -382,12 +476,7 @@ export function createDynamicWidgetHost({
     for (const [existingKey, inst] of [...instances.entries()]) {
       if (!seen.has(existingKey)) {
         detachModulePointer(existingKey);
-        try {
-          inst.el?.remove?.();
-        } catch {}
-        try {
-          inst.destroy?.();
-        } catch {}
+        releaseWidget(inst);
         instances.delete(existingKey);
       }
     }
@@ -398,9 +487,14 @@ export function createDynamicWidgetHost({
         const inst = OVERVIEW_WIDGET_REGISTRY[key].create({
           mode,
           preview,
+          previewEditable,
+          hoverInteractive,
           isVisibleFn,
           getCtxAgentId,
           setCtxAgentId,
+          onLayoutChange,
+          onClickSubElement,
+          onRestoreSubElement,
           onPreviewMetrics,
           onReorderMetrics,
           onPreviewMetricSizes,
@@ -489,12 +583,7 @@ export function createDynamicWidgetHost({
       detachModulePointer(key);
     }
     for (const inst of instances.values()) {
-      try {
-        inst.el?.remove?.();
-      } catch {}
-      try {
-        inst.destroy?.();
-      } catch {}
+      releaseWidget(inst);
     }
     instances.clear();
     currentKeys = [];

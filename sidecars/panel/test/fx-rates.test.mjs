@@ -21,21 +21,17 @@ import {
   parseErApiResponse,
   parseFrankfurterResponse,
   sanitizeFxRatesMap,
-} from '../backend/fx-rates.mjs';
+} from '../backend/pricing/fx-rates.mjs';
 import {
   createDefaultSettingsObject,
   normalizeFullSettings,
-} from '../backend/settings-schema.mjs';
-import { dispatchBridgeApiRequest } from '../backend/api-actions.mjs';
+} from '../backend/settings/schema.mjs';
+import { dispatchBridgeApiRequest } from '../backend/api/router.mjs';
 import {
   buildExportableSettingsJson,
   parseImportedSettingsJson,
 } from '../src/core/settingsBackup.js';
-import {
-  formatCnyApprox,
-  formatFxRateCaption,
-  formatSecondaryCostApprox,
-} from '../src/core/formatters.js';
+import { formatCnyApprox, formatFxRateCaption, formatSecondaryCostApprox } from '../src/core/formatters.js';
 import { setI18nLanguage } from '../src/i18n/index.js';
 
 function createTempDir(t, prefix = 'ag-fx-rates-test-') {

@@ -5,17 +5,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { backendHarness } from './backend-harness.mjs';
-import {
-  extractContextBreakdown,
-  extractLiveActivity,
-  extractModelSteps,
-  normalizeCachedStep,
-} from '../trajectory-metrics.mjs';
-import {
-  formatCountdown,
-  formatUsd,
-  speedReasonText,
-} from '../src/core/formatters.js';
+import { extractContextBreakdown } from '../backend/metrics/context.mjs';
+import { extractLiveActivity } from '../backend/metrics/activity.mjs';
+import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
+import { normalizeCachedStep } from '../backend/metrics/measurement.mjs';
+import { formatCountdown, formatUsd } from '../src/core/formatters.js';
+import { speedReasonText } from '../src/domain/stepDiagnostics.js';
 import { createReactiveStore } from '../src/core/reactive.js';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { buildBundle, stripModuleSyntax } from '../scripts/build-bundle.mjs';
@@ -808,6 +803,12 @@ test('Compaction liveActivity: detects in-progress & completed CHECKPOINT over p
 test('panel typography scales all view/table/chart CSS rules via --fs-* tokens without hardcoded px sizes', () => {
   const stylesDir = fileURLToPath(new URL('../src/styles', import.meta.url));
   const viewCssFiles = [
+    'ui/panel.css',
+    'ui/button.css',
+    'ui/fields.css',
+    'ui/navigation.css',
+    'ui/feedback.css',
+    'popovers.css',
     'controls.css',
     'views-overview.css',
     'views-tables.css',
@@ -1131,15 +1132,18 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
   setI18nLanguage('zh-CN');
 
   const structureTabSrc = fs.readFileSync(
-    new URL('../src/views/settings/SettingsStructureTab.js', import.meta.url),
+    new URL('../src/features/settings/StepColumnsSection.js', import.meta.url),
     'utf8'
   );
   assert.match(structureTabSrc, /draftStepColumns\.length\s*<\s*14\b/);
   assert.match(structureTabSrc, /getStepColumnOptions\(/);
 
-  const cliStatusSrc = fs.readFileSync(new URL('../cli-statusline.mjs', import.meta.url), 'utf8');
-  assert.match(cliStatusSrc, /\bwithReadOnlySqliteDb\b/);
+  const cliStatusSrc = fs.readFileSync(new URL('../backend/cli/local-session.mjs', import.meta.url), 'utf8');
+  const nativeSummarySrc = fs.readFileSync(new URL('../backend/storage/sqlite/native-summary.mjs', import.meta.url), 'utf8');
+  assert.match(cliStatusSrc, /\bfindConversationIdByWorkspaceInRoot\b/);
   assert.doesNotMatch(cliStatusSrc, /\bnew\s+DatabaseSync\s*\(/);
+  assert.match(nativeSummarySrc, /\bwithReadOnlySqliteDb\b/);
+  assert.doesNotMatch(nativeSummarySrc, /\bnew\s+DatabaseSync\s*\(/);
 
   const headerSrc = fs.readFileSync(
     new URL('../src/components/layout/TopSessionHeader.js', import.meta.url),
@@ -1155,9 +1159,8 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
 test('P1 audit fixes: shared third-party pool & route single-source, pure frozen resolveScopedConversation, mock schema alignment, and account preferences inclusion', async () => {
   const { normalizeI18nLanguage } = await import('../src/i18n/index.js');
   const { resolveSpecificQuotaSlotSummary } = await import('../src/registries/metricRegistry.js');
-  const { resolveScopedConversation, isEquivalentTelemetry } = await import(
-    '../src/store/telemetryStore.js'
-  );
+  const { resolveScopedConversation } = await import('../src/domain/telemetrySelectors.js');
+  const { isEquivalentTelemetry } = await import('../src/store/telemetryReconcile.js');
   const { buildStructurePreviewTelemetry } = await import(
     '../src/components/settings/structurePreviewMock.js'
   );
@@ -1165,7 +1168,8 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
 
   assert.equal(normalizeI18nLanguage('system'), 'auto');
   assert.equal(typeof isEquivalentTelemetry, 'function');
-  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 23);
+  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 24);
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/list' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/fx-sync' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/bridge/relaunch'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/session-migration/catalog'));
@@ -1240,17 +1244,17 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
 test('P2 audit fixes: standalone sqlite/proto-wire primitives, structured liveActivity/agent/media i18n, full en-US SVG charts, controlled LiveActivityWidget reuse, and shared Mock DOM', async () => {
   // 1. Standalone sqlite-client & proto-wire primitives (zero config/metrics imports)
   const sqliteClientSrc = fs.readFileSync(
-    new URL('../backend/sqlite-client.mjs', import.meta.url),
+    new URL('../backend/storage/sqlite/client.mjs', import.meta.url),
     'utf8'
   );
   const protoWireSrc = fs.readFileSync(
-    new URL('../backend/proto-wire.mjs', import.meta.url),
+    new URL('../backend/storage/proto-wire.mjs', import.meta.url),
     'utf8'
   );
   assert.doesNotMatch(sqliteClientSrc, /config\.mjs|trajectory-metrics\.mjs/);
   assert.doesNotMatch(protoWireSrc, /config\.mjs|trajectory-metrics\.mjs/);
 
-  const protoWire = await import('../backend/proto-wire.mjs');
+  const protoWire = await import('../backend/storage/proto-wire.mjs');
   assert.equal(protoWire.unescapePbtxtString('\\344\\275\\240\\345\\245\\275'), '你好');
   const varState = { off: 0 };
   assert.equal(protoWire.readProtoVarint(new Uint8Array([0xac, 0x02]), varState), 300n);
@@ -1297,18 +1301,12 @@ test('P2 audit fixes: standalone sqlite/proto-wire primitives, structured liveAc
 
   try {
     const { setI18nLanguage } = await import('../src/i18n/index.js');
-    const {
-      formatAgentBadgeText,
-      formatAgentLabel,
-      formatLiveActivityDetail,
-      formatLiveActivityLabel,
-    } = await import('../src/core/formatters.js');
+    const { formatAgentBadgeText, formatAgentLabel, formatLiveActivityDetail, formatLiveActivityLabel } = await import('../src/domain/agentPresentation.js');
     const { formatTurnPromptText } = await import('../src/components/widgets/StepTableWidget.js');
     const { LiveActivityWidget } = await import('../src/components/widgets/LiveActivityWidget.js');
     const { buildCapsuleSlotContext } = await import('../src/components/widgets/CapsuleBarWidget.js');
-    const { createModelFitChart, createSessionLineChart } = await import(
-      '../src/components/charts/SessionStepCharts.js'
-    );
+    const { createModelFitChart } = await import('../src/components/charts/ModelFitChart.js');
+const { createSessionLineChart } = await import('../src/components/charts/SessionLineChart.js');
     const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
 
     const waitCmdAct = extractLiveActivity(
@@ -1574,25 +1572,14 @@ test('i18n static t(...) key completeness guard across all supported locales, ba
     LOCALE_DEFAULT_CURRENCY,
     SUPPORTED_CURRENCY_CODES,
   } = await import('../shared/currency-catalog.mjs');
-  const { LOGIN_CALLBACK_COPY } = await import('../backend/account-login.mjs');
-  const { CLI_STATUS_COPY } = await import('../backend/cli-statusline-config.mjs');
-  const { STANDALONE_LOCALE_COPY } = await import('../backend/standalone-server.mjs');
-  const {
-    formatAgentBadgeText,
-    formatAgentLabel,
-    formatDateSpanBadge,
-    formatQuotaPoolLabel,
-    formatShortMonthName,
-    formatShortWeekdayName,
-    formatTrendSlotFullLabel,
-  } = await import('../src/core/formatters.js');
+  const { LOGIN_CALLBACK_COPY } = await import('../backend/accounts/login.mjs');
+  const { CLI_STATUS_COPY } = await import('../backend/cli/terminal.mjs');
+  const { STANDALONE_LOCALE_COPY } = await import('../backend/runtime/standalone-server.mjs');
+  const { formatAgentBadgeText, formatAgentLabel } = await import('../src/domain/agentPresentation.js');
+const { formatDateSpanBadge, formatQuotaPoolLabel, formatShortMonthName, formatShortWeekdayName, formatTrendSlotFullLabel } = await import('../src/core/formatters.js');
   const { buildStructurePreviewTelemetry } = await import('../src/components/settings/structurePreviewMock.js');
-  const {
-    buildConsumptionCsv,
-    buildStepsCsv,
-    buildStepsMarkdownReport,
-    buildStepsXlsx,
-  } = await import('../src/core/reportExporter.js');
+  const { buildConsumptionCsv } = await import('../src/reports/consumptionReport.js');
+const { buildStepsCsv, buildStepsMarkdownReport, buildStepsXlsx } = await import('../src/reports/stepsReport.js');
   const { TopLongPillNav } = await import('../src/components/ui/TopLongPillNav.js');
   const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
   const { createMockDom } = await import('./mock-dom.mjs');
@@ -1971,7 +1958,7 @@ test('ConsumptionView and TrendAreaChart patch text DOM nodes in-place without o
 
   try {
     const { ConsumptionView } = await import('../src/views/ConsumptionView.js');
-    const { telemetryStore } = await import('../src/store/telemetryStore.js');
+    const { telemetryStore } = await import('../src/store/telemetryState.js');
     const { uiStore } = await import('../src/store/uiStore.js');
     const prevTelState = { ...telemetryStore.getState() };
     const prevUiState = { ...uiStore.getState() };
@@ -2193,10 +2180,9 @@ test('ConsumptionView and TrendAreaChart patch text DOM nodes in-place without o
 });
 
 test('Issue #45: grouped modelBreakdown, trend bucket models, and merged agent units pick dominant shortName (tie-breaking to shorter base alias)', async () => {
-  const { buildScopedModelBreakdown, aggregateSelectedWindowUsage } = await import(
-    '../backend/usage-aggregator.mjs'
-  );
-  const { mergeSelectedAgentUnits } = await import('../src/views/StepsDetailView.js');
+  const { buildScopedModelBreakdown } = await import('../backend/usage/calculation.mjs');
+  const { aggregateSelectedWindowUsage } = await import('../backend/usage/selected.mjs');
+  const { mergeSelectedAgentUnits } = await import('../src/features/steps/stepsViewModel.js');
 
   const mkStep = (tier, createdAtMs) => ({
     modelKey: tier,
@@ -2292,10 +2278,7 @@ test('Conversation undo UI & SQLite persistence: reverted steps keep distinct ke
   const { createMockDom } = await import('./mock-dom.mjs');
   const { getStepSelectionKey } = await import('../src/core/stepInspector.js');
   const { StepTableWidget } = await import('../src/components/widgets/StepTableWidget.js');
-  const {
-    splitStepForStorage,
-    buildSlimStepFromAccounting,
-  } = await import('../backend/trajectory-sqlite-ledger.mjs');
+  const { splitStepForStorage, buildSlimStepFromAccounting } = await import('../backend/storage/ledger/codec.mjs');
 
   // 1. SQLite bitmask round-trips isReverted cleanly without touching detail_json
   const activeStep = {
@@ -2396,8 +2379,8 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     isTopbarMultiSessionVisible,
     SUPPORTED_LOCALES,
   } = await import('../shared/settings-normalization.mjs');
-  const { normalizeFullSettings } = await import('../backend/settings-schema.mjs');
-  const { formatCliStatusLineCapsule } = await import('../backend/cli-statusline-config.mjs');
+  const { normalizeFullSettings } = await import('../backend/settings/schema.mjs');
+  const { formatCliStatusLineCapsule } = await import('../backend/cli/render.mjs');
   const { I18N_DICTIONARIES, setI18nLanguage } = await import('../src/i18n/index.js');
   const { LiveActivityWidget } = await import('../src/components/widgets/LiveActivityWidget.js');
   const { createMockDom } = await import('./mock-dom.mjs');
@@ -2638,10 +2621,9 @@ test('Background task tracking: SQLite not_fully_idle + RUNNING task_details pre
   const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const { decodeProtoTaskDetails, readLocalSqliteActiveTasks } = await import(
-    '../backend/cli-sqlite-reader.mjs'
-  );
-  const { formatLiveActivityLabel } = await import('../src/core/formatters.js');
+  const { decodeProtoTaskDetails } = await import('../backend/storage/sqlite/native-step.mjs');
+  const { readLocalSqliteActiveTasks } = await import('../backend/storage/sqlite/native-live.mjs');
+  const { formatLiveActivityLabel } = await import('../src/domain/agentPresentation.js');
   const { setI18nLanguage } = await import('../src/i18n/index.js');
 
   const encodeVarint = (val) => {
@@ -2858,12 +2840,12 @@ test('Background task tracking: SQLite not_fully_idle + RUNNING task_details pre
     //    yet SQLite not_fully_idle=1 + active task_details keeps runningConversations + taskSteps alive
     const dataDir = join(root, 'um-data');
     mkdirSync(dataDir, { recursive: true });
-    const telUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
-    const cfgUrl = new URL('../backend/config.mjs', import.meta.url).href;
+    const telUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
+    const cfgUrl = new URL('../backend/', import.meta.url).href;
     const childScript = `
       import http from 'node:http';
       import { buildTelemetryPayloadInternal } from ${JSON.stringify(telUrl)};
-      import { setLsRuntimeEndpoint } from ${JSON.stringify(cfgUrl)};
+      import { setLsRuntimeEndpoint } from ${JSON.stringify(new URL('./core/environment.mjs', cfgUrl).href)};
       const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 
       const cid = ${JSON.stringify(cid)};
@@ -2962,4 +2944,80 @@ test('Background task tracking: SQLite not_fully_idle + RUNNING task_details pre
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+test('frontend:F03: subscriber failures preserve errors, slices and later notifications', async (t) => {
+  for (const phase of ['selector', 'compare', 'listener']) {
+    await t.test(phase, () => {
+      const store = createReactiveStore({ value: 0 });
+      const failure = new Error(phase + ' failed');
+      let fail = false;
+      const previous = [];
+      const received = [];
+      store.subscribe(
+        (state) => {
+          if (fail && phase === 'selector') throw failure;
+          return state.value;
+        },
+        (value, prev) => {
+          previous.push(prev);
+          if (fail && phase === 'listener') throw failure;
+        },
+        {
+          immediate: false,
+          compare: (prev, next) => {
+            if (fail && phase === 'compare') throw failure;
+            return prev === next;
+          },
+        }
+      );
+      store.subscribe((state) => state.value, (value) => received.push(value), { immediate: false });
+      fail = true;
+      assert.throws(() => store.setState({ value: 1 }, { sync: true }), (error) => error === failure);
+      assert.deepEqual(received, [1]);
+      fail = false;
+      store.setState({ value: 2 }, { sync: true });
+      assert.deepEqual(received, [1, 2]);
+      assert.equal(previous.at(-1), phase === 'listener' ? 1 : 0);
+    });
+  }
+});
+
+test('frontend:F03: async failures finish every store and report original errors once', async (t) => {
+  const first = createReactiveStore({ value: 0 });
+  const second = createReactiveStore({ value: 0 });
+  const failure = new Error('async listener failed');
+  const calls = [];
+  const errors = t.mock.method(console, 'error', () => {});
+  first.subscribe((s) => s.value, () => { throw failure; }, { immediate: false });
+  first.subscribe((s) => s.value, (value) => calls.push(['first', value]), { immediate: false });
+  second.subscribe((s) => s.value, (value) => calls.push(['second', value]), { immediate: false });
+  first.setState({ value: 1 });
+  first.setState({ value: 2 });
+  second.setState({ value: 3 });
+  await Promise.resolve();
+  assert.deepEqual(calls, [['first', 2], ['second', 3]]);
+  assert.equal(errors.mock.callCount(), 1);
+  const records = errors.mock.calls[0].arguments[1];
+  assert.equal(records[0].error, failure);
+  assert.equal(records[0].error.stack, failure.stack);
+  assert.equal(records[0].phase, 'listener');
+});
+
+test('frontend:F03: failed immediate subscriptions are removed and cancellation stays effective', () => {
+  const store = createReactiveStore({ value: 0 });
+  const failure = new Error('immediate listener failed');
+  let failedCalls = 0;
+  assert.throws(() => store.subscribe((s) => s.value, () => {
+    failedCalls++;
+    throw failure;
+  }), (error) => error === failure);
+  let laterCalls = 0;
+  let unsubscribeLater;
+  store.subscribe((s) => s.value, () => unsubscribeLater(), { immediate: false });
+  unsubscribeLater = store.subscribe((s) => s.value, () => laterCalls++, { immediate: false });
+  store.setState({ value: 1 }, { sync: true });
+  assert.equal(failedCalls, 1);
+  assert.equal(laterCalls, 0);
 });

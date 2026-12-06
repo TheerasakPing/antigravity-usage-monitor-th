@@ -8,79 +8,29 @@
  *   `SegmentedControl`、`ToggleSwitch`、`SearchInput`、`CustomScrollbar`、`ActionMenu` 与内联危险确认抽屉。
  */
 
+import { createSessionManagerController, normalizeSessionSortKey as normalizeSortKey, sessionItemKey } from '../../features/sessions/sessionManagerController.js';
 import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
-import {
-  formatCompactBytes,
-  formatCompactDateTime,
-  formatTokensPrecise,
-  formatUsd,
-} from '../../core/formatters.js';
+import { formatCompactBytes, formatCompactDateTime, formatTokensPrecise, formatUsd } from '../../core/formatters.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 
 export { formatCompactBytes };
 import { t } from '../../i18n/index.js';
-import {
-  deleteLocalSessionsAction,
-  fetchLocalSessionsList,
-  fetchSessionCleanupPreview,
-  redactLocalLedgerPrivacy,
-} from '../../store/telemetryStore.js';
 import { ActionMenu } from '../ui/ActionMenu.js';
+import { createSessionVirtualList } from '../ui/SessionVirtualList.js';
 import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 import { createSearchInput } from '../ui/SearchInput.js';
 import { SegmentedControl } from '../ui/SegmentedControl.js';
 import { ToggleSwitch } from '../ui/ToggleSwitch.js';
 
-const SMGR_PAGE_SIZE = 80;
-const SMGR_PREFS_STORAGE_KEY = 'ag_um_session_clean_prefs_v1';
 const SMGR_EXACT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SMGR_VALID_SORTS = new Set(['time_desc', 'time_asc', 'size_desc', 'cost_desc', 'tokens_desc']);
-
-function normalizeSortKey(raw) {
-  const k = String(raw || '').trim();
-  return SMGR_VALID_SORTS.has(k) ? k : 'time_desc';
-}
-
-function loadCleanupPrefs() {
-  const defaults = {
-    redactLedger: true,
-    clearBrowserCache: false,
-    hideIndexOnly: true,
-    sortBy: 'time_desc',
-  };
-  try {
-    if (typeof localStorage === 'undefined') return defaults;
-    const raw = localStorage.getItem(SMGR_PREFS_STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-    return {
-      redactLedger: parsed?.redactLedger !== false,
-      clearBrowserCache: Boolean(parsed?.clearBrowserCache),
-      hideIndexOnly: parsed?.hideIndexOnly !== false,
-      sortBy: normalizeSortKey(parsed?.sortBy),
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-function saveCleanupPrefs(prefs) {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SMGR_PREFS_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // 忽略沙箱存储异常
-  }
-}
-
 const SMGR_LARGE_SESSION_BYTES = 50 * 1024 * 1024;
 
 function buildSessionSizeTooltip(session) {
   const totalBytes = Math.max(0, Number(session?.sizeBytes || 0));
   const totalLine = t('settings.smgr.sizeTooltipTotal', {
-    size: formatCompactBytes(totalBytes),
+    size: (session?.sizeTruncated ? '≥ ' : '') + formatCompactBytes(totalBytes),
   });
   const dbBytes = Math.max(0, Number(session?.dbSizeBytes || 0));
   const brainBytes = Math.max(0, Number(session?.brainSizeBytes || 0));
@@ -151,52 +101,33 @@ function compareSessionsBySort(a, b, sortBy) {
   }
 }
 
-function sessionItemKey(session) {
-  return `${session?.clientId || ''}:${session?.sessionId || ''}`;
-}
-
 export const SessionManagerCard = defineComponent({
   name: 'SessionManagerCard',
   setup({ getProps, onCleanup }) {
-    const prefs = loadCleanupPrefs();
-
-    let loadedOnce = false;
-    let isLoading = false;
-    let isDeleting = false;
-    let isSweeping = false;
-    let remoteUnsupported = false;
-
-    let catalog = null; // { clients, runningClients, onlineDeleteClients, sessions, counts, warnings }
-    let sourceFilter = 'all'; // 'all' | 'desktop' | 'cli' | 'ide_legacy'
+    const controller = createSessionManagerController({
+      getProps,
+      ui: {
+        renderConfirmBox, renderList, renderResultBanner, rebuildTopMoreMenu,
+        refreshScroll: () => listScrollbar.refresh(),
+        syncLoading: () => {
+          patchAttr(refreshBtn, 'disabled', state.isLoading);
+          patchAttr(listEl, 'aria-busy', state.isLoading ? 'true' : 'false');
+        },
+        refreshPreview: () => {
+          syncSourceSegments();
+          renderList();
+        },
+        refreshCatalog: () => {
+          syncSourceSegments(); syncGuardNotice(); rebuildTopMoreMenu(); renderList();
+          getProps()?.onLayoutChange?.();
+        },
+      },
+    });
+    const state = controller.state;
+    const { getAllSessions, dismissConfirmDrawer, openDeleteConfirm, executeConfirmedDelete, handleSweepLedger, reload, ensureLoaded, markStale } = controller;
+    let sourceFilter = 'all';
     let searchQuery = '';
-    let visibleLimit = SMGR_PAGE_SIZE;
-    let selectedKeys = new Set();
-    let lastAnchorKey = '';
-
     let prefsExpanded = false;
-    let confirmState = null; // { targets, preview, includeOrphans, purgeProtectedBrain }
-    let previewReqSeq = 0;
-    let reloadSeq = 0;
-    let activeReloadCount = 0;
-    let resultBanner = null; // { ok, text, detail }
-
-    function dismissConfirmDrawer() {
-      previewReqSeq += 1;
-      if (!confirmState || isDeleting) return;
-      confirmState = null;
-      renderConfirmBox();
-      getProps()?.onLayoutChange?.();
-    }
-
-    function resolveApi() {
-      const p = getProps() || {};
-      return {
-        loadList: typeof p.loadList === 'function' ? p.loadList : fetchLocalSessionsList,
-        loadPreview: typeof p.loadPreview === 'function' ? p.loadPreview : fetchSessionCleanupPreview,
-        runDelete: typeof p.runDelete === 'function' ? p.runDelete : deleteLocalSessionsAction,
-        runSweep: typeof p.runSweep === 'function' ? p.runSweep : redactLocalLedgerPrivacy,
-      };
-    }
 
     // 1. 顶栏
     const titleTextEl = h('span', { text: t('settings.smgr.title') });
@@ -243,8 +174,8 @@ export const SessionManagerCard = defineComponent({
       ariaLabel: t('settings.smgr.sourceAria'),
       onChange: (val) => {
         sourceFilter = val || 'all';
-        visibleLimit = SMGR_PAGE_SIZE;
-        lastAnchorKey = '';
+        listEl.scrollTop = 0;
+        state.lastAnchorKey = '';
         dismissConfirmDrawer();
         renderList();
       },
@@ -265,11 +196,11 @@ export const SessionManagerCard = defineComponent({
     });
     const prefRedactToggle = ToggleSwitch({
       preset: 'enable',
-      modelValue: prefs.redactLedger ? 'on' : 'off',
+      modelValue: state.prefs.redactLedger ? 'on' : 'off',
       ariaLabel: t('settings.smgr.prefRedactLedger'),
       onChange: (v) => {
-        prefs.redactLedger = v === 'on';
-        saveCleanupPrefs(prefs);
+        state.prefs.redactLedger = v === 'on';
+        controller.savePrefs();
         renderConfirmBox();
       },
     });
@@ -284,11 +215,11 @@ export const SessionManagerCard = defineComponent({
     });
     const prefCacheToggle = ToggleSwitch({
       preset: 'enable',
-      modelValue: prefs.clearBrowserCache ? 'on' : 'off',
+      modelValue: state.prefs.clearBrowserCache ? 'on' : 'off',
       ariaLabel: t('settings.smgr.prefClearCache'),
       onChange: (v) => {
-        prefs.clearBrowserCache = v === 'on';
-        saveCleanupPrefs(prefs);
+        state.prefs.clearBrowserCache = v === 'on';
+        controller.savePrefs();
         renderConfirmBox();
       },
     });
@@ -314,8 +245,8 @@ export const SessionManagerCard = defineComponent({
       clearAriaLabel: t('settings.smgr.clearSearchAria'),
       onInput: (val) => {
         searchQuery = String(val || '').trim();
-        visibleLimit = SMGR_PAGE_SIZE;
-        lastAnchorKey = '';
+        listEl.scrollTop = 0;
+        state.lastAnchorKey = '';
         dismissConfirmDrawer();
         renderList();
       },
@@ -323,16 +254,16 @@ export const SessionManagerCard = defineComponent({
 
     const sortSelect = CustomSelect({
       ariaLabel: t('settings.smgr.sortAria'),
-      modelValue: prefs.sortBy,
+      modelValue: state.prefs.sortBy,
       options: getSortOptions(),
       className: 'smgr-sort-select',
       onUpdateModelValue: (val) => {
         const nextSort = normalizeSortKey(val);
-        if (nextSort === prefs.sortBy) return;
-        prefs.sortBy = nextSort;
-        saveCleanupPrefs(prefs);
-        visibleLimit = SMGR_PAGE_SIZE;
-        lastAnchorKey = '';
+        if (nextSort === state.prefs.sortBy) return;
+        state.prefs.sortBy = nextSort;
+        controller.savePrefs();
+        listEl.scrollTop = 0;
+        state.lastAnchorKey = '';
         dismissConfirmDrawer();
         renderList();
       },
@@ -367,32 +298,32 @@ export const SessionManagerCard = defineComponent({
       hidden: true,
       text: t('settings.smgr.clearSelShort'),
       onClick: () => {
-        if (selectedKeys.size === 0 || isDeleting) return;
-        selectedKeys.clear();
-        lastAnchorKey = '';
+        if (state.selectedKeys.size === 0 || state.isDeleting) return;
+        state.selectedKeys.clear();
+        state.lastAnchorKey = '';
         dismissConfirmDrawer();
         renderList();
       },
     });
 
     const hideIdxBoxEl = h('span', {
-      className: `select-checkbox smgr-checkbox smgr-inline-check${prefs.hideIndexOnly ? ' is-checked' : ''}`,
+      className: `select-checkbox smgr-checkbox smgr-inline-check${state.prefs.hideIndexOnly ? ' is-checked' : ''}`,
       'aria-hidden': 'true',
-    }, prefs.hideIndexOnly ? [createSvgIcon('check', { size: 9 })] : []);
+    }, state.prefs.hideIndexOnly ? [createSvgIcon('check', { size: 9 })] : []);
     const hideIdxBtnTextEl = h('span', { text: t('settings.smgr.hideIndexOnly') });
     const hideIdxBtn = h(
       'button',
       {
         type: 'button',
-        className: `smgr-inline-toggle${prefs.hideIndexOnly ? ' is-active' : ''}`,
-        'aria-pressed': prefs.hideIndexOnly ? 'true' : 'false',
+        className: `smgr-inline-toggle${state.prefs.hideIndexOnly ? ' is-active' : ''}`,
+        'aria-pressed': state.prefs.hideIndexOnly ? 'true' : 'false',
         title: t('settings.smgr.hideIndexOnlyTitle'),
         onClick: () => {
-          prefs.hideIndexOnly = !prefs.hideIndexOnly;
-          saveCleanupPrefs(prefs);
+          state.prefs.hideIndexOnly = !state.prefs.hideIndexOnly;
+          controller.savePrefs();
           syncHideIdxButton();
-          visibleLimit = SMGR_PAGE_SIZE;
-          lastAnchorKey = '';
+          listEl.scrollTop = 0;
+          state.lastAnchorKey = '';
           dismissConfirmDrawer();
           renderList();
         },
@@ -401,11 +332,11 @@ export const SessionManagerCard = defineComponent({
     );
 
     function syncHideIdxButton() {
-      patchClasses(hideIdxBtn, { 'is-active': prefs.hideIndexOnly });
-      patchAttr(hideIdxBtn, 'aria-pressed', prefs.hideIndexOnly ? 'true' : 'false');
-      patchClasses(hideIdxBoxEl, { 'is-checked': prefs.hideIndexOnly });
+      patchClasses(hideIdxBtn, { 'is-active': state.prefs.hideIndexOnly });
+      patchAttr(hideIdxBtn, 'aria-pressed', state.prefs.hideIndexOnly ? 'true' : 'false');
+      patchClasses(hideIdxBoxEl, { 'is-checked': state.prefs.hideIndexOnly });
       hideIdxBoxEl.textContent = '';
-      if (prefs.hideIndexOnly) {
+      if (state.prefs.hideIndexOnly) {
         hideIdxBoxEl.appendChild(createSvgIcon('check', { size: 9 }));
       }
     }
@@ -465,17 +396,13 @@ export const SessionManagerCard = defineComponent({
     // 数据过滤、排行与多选辅助
     // -----------------------------------------------------------------------
 
-    function getAllSessions() {
-      return Array.isArray(catalog?.sessions) ? catalog.sessions : [];
-    }
-
     function getFilteredSessions() {
       const all = getAllSessions();
       const q = searchQuery.toLowerCase();
       const isExactUuid = SMGR_EXACT_UUID_RE.test(q);
       const filtered = all.filter((s) => {
         if (sourceFilter !== 'all' && s.clientId !== sourceFilter) return false;
-        if (prefs.hideIndexOnly && s.indexOnly && !isExactUuid) return false;
+        if (state.prefs.hideIndexOnly && s.indexOnly && !isExactUuid) return false;
         if (!q) return true;
         return (
           String(s.title || '').toLowerCase().includes(q) ||
@@ -485,8 +412,8 @@ export const SessionManagerCard = defineComponent({
           String(s.sessionId || '').toLowerCase().includes(q)
         );
       });
-      if (prefs.sortBy !== 'time_desc' || filtered.length > 1) {
-        filtered.sort((a, b) => compareSessionsBySort(a, b, prefs.sortBy));
+      if (state.prefs.sortBy !== 'time_desc' || filtered.length > 1) {
+        filtered.sort((a, b) => compareSessionsBySort(a, b, state.prefs.sortBy));
       }
       return filtered;
     }
@@ -499,13 +426,15 @@ export const SessionManagerCard = defineComponent({
     function getSelectedStats() {
       const targets = [];
       let totalSizeBytes = 0;
+      let sizeTruncated = false;
       for (const s of getAllSessions()) {
-        if (s.canDelete && selectedKeys.has(sessionItemKey(s))) {
+        if (s.canDelete && state.selectedKeys.has(sessionItemKey(s))) {
+          if (s.sizeTruncated) sizeTruncated = true;
           targets.push({ clientId: s.clientId, sessionId: s.sessionId });
           totalSizeBytes += Math.max(0, Number(s.sizeBytes || 0));
         }
       }
-      return { targets, count: targets.length, totalSizeBytes };
+      return { targets, count: targets.length, totalSizeBytes, sizeTruncated };
     }
 
     function getSelectedTargets() {
@@ -517,11 +446,11 @@ export const SessionManagerCard = defineComponent({
       if (all.length > 0) {
         return all.reduce((sum, s) => sum + Math.max(0, Number(s.sizeBytes || 0)), 0);
       }
-      return Math.max(0, Number(catalog?.counts?.totalSizeBytes || 0));
+      return Math.max(0, Number(state.catalog?.counts?.totalSizeBytes || 0));
     }
 
     function syncTotalSizeBadge(filtered) {
-      if (!catalog || remoteUnsupported) {
+      if (!state.catalog || state.remoteUnsupported) {
         patchAttr(totalSizeBadge, 'hidden', true);
         return;
       }
@@ -531,7 +460,8 @@ export const SessionManagerCard = defineComponent({
         : allTotalBytes;
       const isNarrowed = sourceFilter !== 'all' || Boolean(searchQuery);
       const displayBytes = isNarrowed ? filteredBytes : filteredBytes || allTotalBytes;
-      const formattedDisplay = formatCompactBytes(displayBytes);
+      const lowerBound = filtered?.some((row) => row.sizeTruncated);
+      const formattedDisplay = (lowerBound ? '≥ ' : '') + formatCompactBytes(displayBytes);
       patchText(totalSizeTextEl, formattedDisplay);
       patchClasses(totalSizeBadge, { 'is-filtered': isNarrowed });
       const tip = isNarrowed
@@ -542,7 +472,7 @@ export const SessionManagerCard = defineComponent({
         : t('settings.smgr.totalSizeTitle', { size: formattedDisplay });
       patchAttr(totalSizeBadge, 'title', tip);
       patchAttr(totalSizeBadge, 'aria-label', tip);
-      patchAttr(totalSizeBadge, 'hidden', false);
+      patchAttr(totalSizeBadge, 'hidden', state.partial);
     }
 
     function rebuildTopMoreMenu() {
@@ -565,7 +495,7 @@ export const SessionManagerCard = defineComponent({
           key: 'sweep_ledger',
           icon: 'shield',
           label: t('settings.smgr.sweepLedger'),
-          disabled: isSweeping || remoteUnsupported,
+          disabled: state.isSweeping || state.remoteUnsupported,
           onSelect: () => {
             void handleSweepLedger();
           },
@@ -574,21 +504,21 @@ export const SessionManagerCard = defineComponent({
     }
 
     function isClientOnlineDeleteSupported(clientId) {
-      if (catalog?.onlineDeleteClients && typeof catalog.onlineDeleteClients === 'object') {
-        return Boolean(catalog.onlineDeleteClients[clientId]);
+      if (state.catalog?.onlineDeleteClients && typeof state.catalog.onlineDeleteClients === 'object') {
+        return Boolean(state.catalog.onlineDeleteClients[clientId]);
       }
-      const info = Array.isArray(catalog?.clients)
-        ? catalog.clients.find((c) => c.id === clientId)
+      const info = Array.isArray(state.catalog?.clients)
+        ? state.catalog.clients.find((c) => c.id === clientId)
         : null;
       return Boolean(info?.onlineDeleteSupported);
     }
 
     function syncSourceSegments() {
-      const counts = catalog?.counts?.byClient || { desktop: 0, cli: 0, ide_legacy: 0 };
-      const sizeByClient = catalog?.counts?.byClientSizeBytes || {};
-      const total = Number(catalog?.counts?.total || 0);
-      const running = catalog?.runningClients || {};
-      const clientsList = Array.isArray(catalog?.clients) ? catalog.clients : [];
+      const counts = state.catalog?.counts?.byClient || { desktop: 0, cli: 0, ide_legacy: 0 };
+      const sizeByClient = state.catalog?.counts?.byClientSizeBytes || {};
+      const total = Number(state.catalog?.counts?.total || 0);
+      const running = state.catalog?.runningClients || {};
+      const clientsList = Array.isArray(state.catalog?.clients) ? state.catalog.clients : [];
       const allTotalBytes = computeAllSessionsTotalBytes();
 
       const formatLabel = (base, count, isRun) => `${base} (${count})${isRun ? ' •' : ''}`;
@@ -640,13 +570,13 @@ export const SessionManagerCard = defineComponent({
     }
 
     function syncGuardNotice() {
-      if (remoteUnsupported) {
+      if (state.remoteUnsupported) {
         patchText(guardNoticeEl, t('settings.smgr.remoteUnsupported'));
         patchClasses(guardNoticeEl, { 'is-warn': false });
         patchAttr(guardNoticeEl, 'hidden', false);
         return;
       }
-      const rc = catalog?.runningClients;
+      const rc = state.catalog?.runningClients;
       if (!rc) {
         patchAttr(guardNoticeEl, 'hidden', true);
         return;
@@ -679,7 +609,7 @@ export const SessionManagerCard = defineComponent({
     function syncSelectionButtons(filtered) {
       const deletableFiltered = filtered.filter((s) => s.canDelete);
       const selectedInFiltered = deletableFiltered.filter((s) =>
-        selectedKeys.has(sessionItemKey(s))
+        state.selectedKeys.has(sessionItemKey(s))
       ).length;
       const allSelected =
         deletableFiltered.length > 0 && selectedInFiltered === deletableFiltered.length;
@@ -696,7 +626,7 @@ export const SessionManagerCard = defineComponent({
         selectAllCheckBoxEl.appendChild(h('span', { className: 'smgr-partial-dash' }));
       }
 
-      const { count: selCount, totalSizeBytes: selSizeBytes } = getSelectedStats();
+      const { count: selCount, totalSizeBytes: selSizeBytes, sizeTruncated } = getSelectedStats();
       patchText(
         toggleAllTextEl,
         allSelected
@@ -705,13 +635,13 @@ export const SessionManagerCard = defineComponent({
             ? t('settings.smgr.selectedCount', { n: selCount })
             : t('settings.smgr.selectAll')
       );
-      patchAttr(toggleAllBtn, 'disabled', deletableFiltered.length === 0 || isDeleting);
+      patchAttr(toggleAllBtn, 'disabled', deletableFiltered.length === 0 || state.isDeleting || state.partial);
       patchAttr(clearSelBtn, 'hidden', selCount === 0 || allSelected);
-      patchAttr(clearSelBtn, 'disabled', isDeleting);
+      patchAttr(clearSelBtn, 'disabled', state.isDeleting);
 
       patchAttr(selectedSizeEl, 'hidden', selCount === 0);
       if (selCount > 0) {
-        const formattedSelSize = formatCompactBytes(selSizeBytes);
+        const formattedSelSize = (sizeTruncated ? '≥ ' : '') + formatCompactBytes(selSizeBytes);
         patchText(selectedSizeTextEl, formattedSelSize);
         const selSizeTip = t('settings.smgr.selectedSizeTitle', { size: formattedSelSize });
         patchAttr(selectedSizeEl, 'title', selSizeTip);
@@ -719,36 +649,36 @@ export const SessionManagerCard = defineComponent({
       }
 
       patchAttr(batchDeleteBtn, 'hidden', selCount === 0);
-      patchAttr(batchDeleteBtn, 'disabled', selCount === 0 || isDeleting);
+      patchAttr(batchDeleteBtn, 'disabled', selCount === 0 || state.isDeleting || state.partial);
       patchText(batchDeleteTextEl, t('settings.smgr.deleteSelected', { n: selCount }));
     }
 
     function renderResultBanner() {
       resultBoxEl.textContent = '';
-      if (!resultBanner) {
+      if (!state.resultBanner) {
         patchAttr(resultBoxEl, 'hidden', true);
         return;
       }
       patchAttr(resultBoxEl, 'hidden', false);
-      patchClasses(resultBoxEl, { 'is-ok': Boolean(resultBanner.ok), 'is-err': !resultBanner.ok });
+      patchClasses(resultBoxEl, { 'is-ok': Boolean(state.resultBanner.ok), 'is-err': !state.resultBanner.ok });
       resultBoxEl.appendChild(
-        h('div', { className: 'smgr-result-msg', text: resultBanner.text || '' })
+        h('div', { className: 'smgr-result-msg', text: state.resultBanner.text || '' })
       );
-      if (resultBanner.detail) {
+      if (state.resultBanner.detail) {
         resultBoxEl.appendChild(
-          h('div', { className: 'smgr-result-detail', text: resultBanner.detail })
+          h('div', { className: 'smgr-result-detail', text: state.resultBanner.detail })
         );
       }
     }
 
     function renderConfirmBox() {
       confirmBoxEl.textContent = '';
-      if (!confirmState) {
+      if (!state.confirmState) {
         patchAttr(confirmBoxEl, 'hidden', true);
         return;
       }
       patchAttr(confirmBoxEl, 'hidden', false);
-      const { targets, preview, includeOrphans, purgeProtectedBrain } = confirmState;
+      const { targets, preview, includeOrphans, purgeProtectedBrain } = state.confirmState;
       const deletableN = Number(preview?.deletableCount || 0);
       const onlineDeletableN = Number(preview?.onlineDeletableCount || 0);
       const offlineDeletableN =
@@ -840,10 +770,10 @@ export const SessionManagerCard = defineComponent({
       if ((preview?.blockedByRunning?.length || 0) > 0) {
         bullets.push(t('settings.smgr.confirmBlocked', { n: preview.blockedByRunning.length }));
       }
-      const desktopRunning = Boolean(preview?.runningClients?.desktop ?? catalog?.runningClients?.desktop);
+      const desktopRunning = Boolean(preview?.runningClients?.desktop ?? state.catalog?.runningClients?.desktop);
       const optLabels = [];
-      if (prefs.redactLedger) optLabels.push(t('settings.smgr.confirmOptRedact'));
-      if (prefs.clearBrowserCache && !desktopRunning) optLabels.push(t('settings.smgr.confirmOptCache'));
+      if (state.prefs.redactLedger) optLabels.push(t('settings.smgr.confirmOptRedact'));
+      if (state.prefs.clearBrowserCache && !desktopRunning) optLabels.push(t('settings.smgr.confirmOptCache'));
       if (optLabels.length > 0) {
         bullets.push(t('settings.smgr.confirmOptions', { opts: optLabels.join(' + ') }));
       }
@@ -862,8 +792,8 @@ export const SessionManagerCard = defineComponent({
             className: 'smgr-confirm-orphan-toggle smgr-confirm-protected-toggle',
             'aria-pressed': purgeProtectedBrain ? 'true' : 'false',
             onClick: () => {
-              if (!confirmState || isDeleting) return;
-              confirmState.purgeProtectedBrain = !confirmState.purgeProtectedBrain;
+              if (!state.confirmState || state.isDeleting) return;
+              state.confirmState.purgeProtectedBrain = !state.confirmState.purgeProtectedBrain;
               renderConfirmBox();
             },
           },
@@ -891,8 +821,8 @@ export const SessionManagerCard = defineComponent({
             className: 'smgr-confirm-orphan-toggle',
             'aria-pressed': includeOrphans ? 'true' : 'false',
             onClick: () => {
-              if (!confirmState || isDeleting) return;
-              confirmState.includeOrphans = !confirmState.includeOrphans;
+              if (!state.confirmState || state.isDeleting) return;
+              state.confirmState.includeOrphans = !state.confirmState.includeOrphans;
               renderConfirmBox();
             },
           },
@@ -914,8 +844,8 @@ export const SessionManagerCard = defineComponent({
       const execBtn = h('button', {
         type: 'button',
         className: 'btn-danger-sm smgr-confirm-exec-btn',
-        disabled: isDeleting || effectiveDeletableN === 0,
-        text: isDeleting ? t('settings.smgr.confirmRunning') : t('settings.smgr.confirmExec'),
+        disabled: state.isDeleting || effectiveDeletableN === 0,
+        text: state.isDeleting ? t('settings.smgr.confirmRunning') : t('settings.smgr.confirmExec'),
         onClick: () => {
           void executeConfirmedDelete();
         },
@@ -923,10 +853,10 @@ export const SessionManagerCard = defineComponent({
       const cancelBtn = h('button', {
         type: 'button',
         className: 'btn-ghost-sm smgr-confirm-cancel-btn',
-        disabled: isDeleting,
+        disabled: state.isDeleting,
         text: t('settings.smgr.confirmCancel'),
         onClick: () => {
-          confirmState = null;
+          state.confirmState = null;
           renderConfirmBox();
           listScrollbar.refresh();
           getProps()?.onLayoutChange?.();
@@ -936,12 +866,12 @@ export const SessionManagerCard = defineComponent({
     }
 
     function handleToggleSessionSelection(session, filtered, event) {
-      if (!session?.canDelete || isDeleting) return;
+      if (!session?.canDelete || state.isDeleting || state.partial) return;
       const key = sessionItemKey(session);
-      const willSelect = !selectedKeys.has(key);
+      const willSelect = !state.selectedKeys.has(key);
 
-      if (Boolean(event?.shiftKey) && lastAnchorKey) {
-        const anchorIdx = filtered.findIndex((item) => sessionItemKey(item) === lastAnchorKey);
+      if (Boolean(event?.shiftKey) && state.lastAnchorKey) {
+        const anchorIdx = filtered.findIndex((item) => sessionItemKey(item) === state.lastAnchorKey);
         const curIdx = filtered.findIndex((item) => sessionItemKey(item) === key);
         if (anchorIdx >= 0 && curIdx >= 0) {
           event?.preventDefault?.();
@@ -951,8 +881,8 @@ export const SessionManagerCard = defineComponent({
             const item = filtered[i];
             if (!item?.canDelete) continue;
             const k = sessionItemKey(item);
-            if (willSelect) selectedKeys.add(k);
-            else selectedKeys.delete(k);
+            if (willSelect) state.selectedKeys.add(k);
+            else state.selectedKeys.delete(k);
           }
           dismissConfirmDrawer();
           renderList();
@@ -960,168 +890,150 @@ export const SessionManagerCard = defineComponent({
         }
       }
 
-      if (willSelect) selectedKeys.add(key);
-      else selectedKeys.delete(key);
-      lastAnchorKey = key;
+      if (willSelect) state.selectedKeys.add(key);
+      else state.selectedKeys.delete(key);
+      state.lastAnchorKey = key;
       dismissConfirmDrawer();
       renderList();
     }
 
+    const virtualList = createSessionVirtualList(listEl, 78, createRow, () => listScrollbar.refresh());
+
     function renderList() {
-      listEl.textContent = '';
-      if (isLoading && !catalog) {
-        listEl.appendChild(
-          h('div', { className: 'smgr-empty', text: t('settings.smgr.emptyLoading') })
-        );
+      if (!state.catalog && state.loadError) {
+        virtualList.setRows([], () => h('div', { className: 'smgr-empty', hidden: true }));
         syncTotalSizeBadge([]);
         syncSelectionButtons([]);
-        listScrollbar.refresh();
         return;
       }
 
       const filtered = getFilteredSessions();
       syncTotalSizeBadge(filtered);
       syncSelectionButtons(filtered);
+      virtualList.setRows(filtered, () =>
+        h('div', {
+          className: 'smgr-empty',
+          text: t(state.isLoading && (!state.catalog || state.partial) ? 'settings.smgr.emptyLoading' : 'settings.smgr.emptyNone'),
+        })
+      );
+    }
 
-      if (filtered.length === 0) {
-        listEl.appendChild(
-          h('div', { className: 'smgr-empty', text: t('settings.smgr.emptyNone') })
-        );
-        listScrollbar.refresh();
-        return;
-      }
+    function createRow(s, filtered) {
+      const key = sessionItemKey(s);
+      const isChecked = s.canDelete && state.selectedKeys.has(key);
+      const blockedTip = getSessionDeleteBlockedTip(s);
 
-      const pageItems = filtered.slice(0, visibleLimit);
-      for (const s of pageItems) {
-        const key = sessionItemKey(s);
-        const isChecked = s.canDelete && selectedKeys.has(key);
-        const blockedTip = getSessionDeleteBlockedTip(s);
-
-        const checkBtn = h(
-          'button',
-          {
-            type: 'button',
-            role: 'checkbox',
-            'aria-checked': isChecked ? 'true' : 'false',
-            className: `select-checkbox smgr-checkbox${isChecked ? ' is-checked' : ''}`,
-            disabled: !s.canDelete || isDeleting,
-            title: blockedTip,
-            onClick: (e) => {
-              e?.stopPropagation?.();
-              handleToggleSessionSelection(s, filtered, e);
-            },
+      const checkBtn = h(
+        'button',
+        {
+          type: 'button',
+          role: 'checkbox',
+          'aria-checked': isChecked ? 'true' : 'false',
+          className: `select-checkbox smgr-checkbox${isChecked ? ' is-checked' : ''}`,
+          disabled: !s.canDelete || state.isDeleting || state.partial,
+          title: blockedTip,
+          onClick: (e) => {
+            e?.stopPropagation?.();
+            handleToggleSessionSelection(s, filtered, e);
           },
-          isChecked ? [createSvgIcon('check', { size: 9 })] : []
-        );
+        },
+        isChecked ? [createSvgIcon('check', { size: 9 })] : []
+      );
 
-        const sessionSizeBytes = Math.max(0, Number(s.sizeBytes || 0));
-        const sizeBadgeClass = [
-          'smgr-badge',
-          'smgr-size-badge',
-          sessionSizeBytes >= SMGR_LARGE_SESSION_BYTES ? 'is-large' : '',
-          sessionSizeBytes === 0 ? 'is-zero' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const tags = [
-          h('span', {
-            className: `smgr-badge is-client-${s.clientId}`,
-            text: getClientDisplayName(s.clientId),
-          }),
-          h(
-            'span',
-            {
-              className: sizeBadgeClass,
-              title: buildSessionSizeTooltip(s),
-            },
-            [
-              createSvgIcon('database', { size: 10 }),
-              h('span', { text: formatCompactBytes(sessionSizeBytes) }),
-            ]
-          ),
-        ];
-        if (s.indexOnly) {
-          tags.push(h('span', { className: 'smgr-badge is-muted', text: t('settings.smgr.tagIndexOnly') }));
-        }
-        if (s.isFork) {
-          tags.push(h('span', { className: 'smgr-badge is-accent', text: t('settings.smgr.tagFork') }));
-        }
-        if (s.subagentCount > 0) {
-          tags.push(
-            h('span', {
-              className: 'smgr-badge is-muted',
-              text: t('settings.smgr.tagSubagents', { n: s.subagentCount }),
-            })
-          );
-        }
-        if (s.protectedByMigration) {
-          tags.push(h('span', { className: 'smgr-badge is-info', text: t('settings.smgr.tagProtected') }));
-        }
-        if (s.sessionRunning) {
-          tags.push(h('span', { className: 'smgr-badge is-warn', text: t('settings.smgr.tagGenerating') }));
-        } else if (s.clientRunning && !s.canDelete) {
-          tags.push(h('span', { className: 'smgr-badge is-warn', text: t('settings.smgr.tagRunning') }));
-        }
-
-        const rightMetaParts = [];
-        if (s.lastModifiedMs > 0) rightMetaParts.push(formatCompactDateTime(s.lastModifiedMs));
-
-        const telNodes = [];
-        if (s.telemetry?.recorded && s.telemetry.hasUsage) {
-          const tParts = [];
-          if (s.telemetry.totalTokens > 0) tParts.push(formatTokensPrecise(s.telemetry.totalTokens));
-          if (s.telemetry.costUsd > 0) tParts.push(formatUsd(s.telemetry.costUsd));
-          if (tParts.length > 0) {
-            telNodes.push(
-              h('span', { className: 'smgr-item-tel', text: tParts.join(' · ') })
-            );
-          }
-        }
-
-        const itemEl = h(
-          'div',
+      const sessionSizeBytes = Math.max(0, Number(s.sizeBytes || 0));
+      const sizeBadgeClass = [
+        'smgr-badge',
+        'smgr-size-badge',
+        sessionSizeBytes >= SMGR_LARGE_SESSION_BYTES ? 'is-large' : '',
+        sessionSizeBytes === 0 ? 'is-zero' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const tags = [
+        h('span', {
+          className: `smgr-badge is-client-${s.clientId}`,
+          text: getClientDisplayName(s.clientId),
+        }),
+        h(
+          'span',
           {
-            className: `smgr-item${isChecked ? ' is-checked' : ''}${s.canDelete ? '' : ' is-blocked'}`,
-            'data-session-key': key,
-            title: blockedTip,
-            onClick: (e) => {
-              handleToggleSessionSelection(s, filtered, e);
-            },
+            className: sizeBadgeClass,
+            title: s.sizePending ? t('settings.smgr.sizing') : buildSessionSizeTooltip(s),
           },
           [
-            checkBtn,
-            h('div', { className: 'smgr-item-body' }, [
-              h('div', { className: 'smgr-item-top' }, [
-                h('span', { className: 'smgr-item-title', text: s.title || s.sessionId }),
-                h('span', { className: 'smgr-item-meta', text: rightMetaParts.join(' · ') }),
-              ]),
-              h('div', { className: 'smgr-item-sub' }, [
-                h('span', { className: 'smgr-item-ws', text: s.workspaceName || s.sessionId.slice(0, 8) }),
-                ...telNodes,
-              ]),
-              h('div', { className: 'smgr-item-tags' }, tags),
-            ]),
+            createSvgIcon('database', { size: 10 }),
+            h('span', {
+              text: s.sizePending
+                ? '…'
+                : (s.sizeTruncated ? '≥ ' : '') + formatCompactBytes(sessionSizeBytes),
+            }),
           ]
-        );
-        listEl.appendChild(itemEl);
+        ),
+      ];
+      if (s.indexOnly) {
+        tags.push(h('span', { className: 'smgr-badge is-muted', text: t('settings.smgr.tagIndexOnly') }));
       }
-
-      if (filtered.length > visibleLimit) {
-        const remaining = filtered.length - visibleLimit;
-        listEl.appendChild(
-          h('button', {
-            type: 'button',
-            className: 'btn-ghost-sm smgr-load-more-btn',
-            text: t('settings.smgr.loadMore', { n: remaining }),
-            onClick: () => {
-              visibleLimit += SMGR_PAGE_SIZE;
-              renderList();
-            },
+      if (s.isFork) {
+        tags.push(h('span', { className: 'smgr-badge is-accent', text: t('settings.smgr.tagFork') }));
+      }
+      if (s.subagentCount > 0) {
+        tags.push(
+          h('span', {
+            className: 'smgr-badge is-muted',
+            text: t('settings.smgr.tagSubagents', { n: s.subagentCount }),
           })
         );
       }
+      if (s.protectedByMigration) {
+        tags.push(h('span', { className: 'smgr-badge is-info', text: t('settings.smgr.tagProtected') }));
+      }
+      if (s.sessionRunning) {
+        tags.push(h('span', { className: 'smgr-badge is-warn', text: t('settings.smgr.tagGenerating') }));
+      } else if (s.clientRunning && !s.canDelete) {
+        tags.push(h('span', { className: 'smgr-badge is-warn', text: t('settings.smgr.tagRunning') }));
+      }
 
-      listScrollbar.refresh();
+      const rightMetaParts = [];
+      if (s.lastModifiedMs > 0) rightMetaParts.push(formatCompactDateTime(s.lastModifiedMs));
+
+      const telNodes = [];
+      if (s.telemetry?.recorded && s.telemetry.hasUsage) {
+        const tParts = [];
+        if (s.telemetry.totalTokens > 0) tParts.push(formatTokensPrecise(s.telemetry.totalTokens));
+        if (s.telemetry.costUsd > 0) tParts.push(formatUsd(s.telemetry.costUsd));
+        if (tParts.length > 0) {
+          telNodes.push(
+            h('span', { className: 'smgr-item-tel', text: tParts.join(' · ') })
+          );
+        }
+      }
+
+      const itemEl = h(
+        'div',
+        {
+          className: `smgr-item${isChecked ? ' is-checked' : ''}${s.canDelete ? '' : ' is-blocked'}`,
+          'data-session-key': key,
+          title: blockedTip,
+          onClick: (e) => {
+            handleToggleSessionSelection(s, filtered, e);
+          },
+        },
+        [
+          checkBtn,
+          h('div', { className: 'smgr-item-body' }, [
+            h('div', { className: 'smgr-item-top' }, [
+              h('span', { className: 'smgr-item-title', text: s.title || s.sessionId }),
+              h('span', { className: 'smgr-item-meta', text: rightMetaParts.join(' · ') }),
+            ]),
+            h('div', { className: 'smgr-item-sub' }, [
+              h('span', { className: 'smgr-item-ws', text: s.workspaceName || s.sessionId.slice(0, 8) }),
+              ...telNodes,
+            ]),
+            h('div', { className: 'smgr-item-tags' }, tags),
+          ]),
+        ]
+      );
+      return itemEl;
     }
 
     // -----------------------------------------------------------------------
@@ -1129,213 +1041,18 @@ export const SessionManagerCard = defineComponent({
     // -----------------------------------------------------------------------
 
     function handleToggleSelectAll() {
+      if (state.partial) return;
       const deletable = getFilteredSessions().filter((s) => s.canDelete);
       if (deletable.length === 0) return;
-      const allSelected = deletable.every((s) => selectedKeys.has(sessionItemKey(s)));
+      const allSelected = deletable.every((s) => state.selectedKeys.has(sessionItemKey(s)));
       if (allSelected) {
-        for (const s of deletable) selectedKeys.delete(sessionItemKey(s));
+        for (const s of deletable) state.selectedKeys.delete(sessionItemKey(s));
       } else {
-        for (const s of deletable) selectedKeys.add(sessionItemKey(s));
+        for (const s of deletable) state.selectedKeys.add(sessionItemKey(s));
       }
-      lastAnchorKey = '';
+      state.lastAnchorKey = '';
       dismissConfirmDrawer();
       renderList();
-    }
-
-    async function openDeleteConfirm(targets) {
-      if (!Array.isArray(targets) || targets.length === 0 || isDeleting) return;
-      const reqSeq = ++previewReqSeq;
-      resultBanner = null;
-      renderResultBanner();
-      try {
-        const preview = await resolveApi().loadPreview({ targets });
-        if (reqSeq !== previewReqSeq || isDeleting) return;
-        confirmState = {
-          targets: targets.map((item) => ({ clientId: item.clientId, sessionId: item.sessionId })),
-          preview,
-          includeOrphans: false,
-          purgeProtectedBrain: false,
-        };
-        renderConfirmBox();
-        listScrollbar.refresh();
-        getProps()?.onLayoutChange?.();
-      } catch (err) {
-        if (reqSeq !== previewReqSeq) return;
-        resultBanner = { ok: false, text: err?.message || 'preview_failed' };
-        renderResultBanner();
-      }
-    }
-
-    async function executeConfirmedDelete() {
-      if (!confirmState || isDeleting) return;
-      isDeleting = true;
-      renderConfirmBox();
-      try {
-        const desktopRunning = Boolean(
-          confirmState.preview?.runningClients?.desktop ?? catalog?.runningClients?.desktop
-        );
-        const res = await resolveApi().runDelete({
-          targets: confirmState.targets,
-          redactLedger: prefs.redactLedger,
-          clearBrowserCache: prefs.clearBrowserCache && !desktopRunning,
-          preserveProtectedBrain: !confirmState.purgeProtectedBrain,
-          includeOrphanIndexes: confirmState.includeOrphans,
-          orphanIndexTargets: confirmState.includeOrphans
-            ? confirmState.preview?.orphanIndexMatches || []
-            : [],
-        });
-
-        confirmState = null;
-        renderConfirmBox();
-
-        const parts = [];
-        if ((res?.deletedCount || 0) > 0) {
-          parts.push(t('settings.smgr.resultDeleted', { n: res.deletedCount }));
-        }
-        if ((res?.cascadeSubagentCount || 0) > 0) {
-          parts.push(t('settings.smgr.resultCascade', { n: res.cascadeSubagentCount }));
-        }
-        if ((res?.crossOrphanCleanedCount || 0) > 0) {
-          parts.push(t('settings.smgr.resultOrphan', { n: res.crossOrphanCleanedCount }));
-        }
-        if ((res?.ledgerRedaction?.redactedConversations || 0) > 0) {
-          parts.push(
-            t('settings.smgr.resultRedacted', { n: res.ledgerRedaction.redactedConversations })
-          );
-        }
-        if ((res?.failedCount || 0) > 0) {
-          parts.push(t('settings.smgr.resultFailed', { n: res.failedCount }));
-        }
-
-        const detailParts = [];
-        if (Array.isArray(res?.failed) && res.failed.length > 0) {
-          detailParts.push(res.failed.map((f) => `${f.sessionId.slice(0, 8)}: ${f.error}`).join('; '));
-        }
-        if (Array.isArray(res?.warnings) && res.warnings.length > 0) {
-          detailParts.push(t('settings.smgr.resultWarnings', { msg: res.warnings.join('; ') }));
-        }
-
-        resultBanner = {
-          ok: Boolean(res?.ok),
-          text: parts.join(' · ') || res?.error || 'delete_failed',
-          detail: detailParts.join(' | '),
-        };
-        renderResultBanner();
-
-        for (const d of res?.deleted || []) {
-          const dk = `${d.clientId}:${d.sessionId}`;
-          selectedKeys.delete(dk);
-          if (lastAnchorKey === dk) lastAnchorKey = '';
-        }
-        await reload();
-      } catch (err) {
-        confirmState = null;
-        resultBanner = { ok: false, text: err?.message || 'delete_failed' };
-        renderResultBanner();
-        getProps()?.onLayoutChange?.();
-      } finally {
-        isDeleting = false;
-        renderConfirmBox();
-        renderList();
-      }
-    }
-
-    async function handleSweepLedger() {
-      if (isSweeping) return;
-      isSweeping = true;
-      rebuildTopMoreMenu();
-      try {
-        const res = await resolveApi().runSweep();
-        if (res?.ok) {
-          const convs = Number(res.redactedConversations || 0);
-          const steps = Number(res.redactedSteps || 0);
-          resultBanner = {
-            ok: true,
-            text:
-              convs > 0
-                ? t('settings.smgr.sweepDone', { convs, steps })
-                : t('settings.smgr.sweepNone'),
-          };
-        } else {
-          resultBanner = {
-            ok: false,
-            text: t('settings.smgr.sweepFailed', { error: res?.error || 'unknown' }),
-          };
-        }
-        renderResultBanner();
-      } catch (err) {
-        resultBanner = {
-          ok: false,
-          text: t('settings.smgr.sweepFailed', { error: err?.message || 'unknown' }),
-        };
-        renderResultBanner();
-      } finally {
-        isSweeping = false;
-        rebuildTopMoreMenu();
-      }
-    }
-
-    async function reload() {
-      const seq = ++reloadSeq;
-      activeReloadCount += 1;
-      isLoading = true;
-      patchAttr(refreshBtn, 'disabled', true);
-      if (resultBanner && !resultBanner.ok) {
-        resultBanner = null;
-        renderResultBanner();
-      }
-      if (!catalog) renderList();
-      try {
-        const res = await resolveApi().loadList();
-        if (seq !== reloadSeq) return;
-        loadedOnce = true;
-        if (res?.error === 'unsupported_remote') {
-          remoteUnsupported = true;
-          catalog = { clients: [], runningClients: null, sessions: [], counts: { total: 0, byClient: {} }, warnings: [] };
-        } else {
-          remoteUnsupported = false;
-          catalog = res || { clients: [], runningClients: null, sessions: [], counts: { total: 0, byClient: {} }, warnings: [] };
-        }
-        getProps()?.onCatalogLoaded?.(res);
-
-        const validKeys = new Set(getAllSessions().map(sessionItemKey));
-        for (const k of Array.from(selectedKeys)) {
-          if (!validKeys.has(k)) selectedKeys.delete(k);
-        }
-        if (lastAnchorKey && !validKeys.has(lastAnchorKey)) {
-          lastAnchorKey = '';
-        }
-        syncSourceSegments();
-        syncGuardNotice();
-        rebuildTopMoreMenu();
-        renderList();
-        getProps()?.onLayoutChange?.();
-      } catch (err) {
-        if (seq !== reloadSeq) return;
-        resultBanner = { ok: false, text: err?.message || 'scan_failed' };
-        renderResultBanner();
-      } finally {
-        activeReloadCount = Math.max(0, activeReloadCount - 1);
-        if (activeReloadCount === 0) {
-          isLoading = false;
-          patchAttr(refreshBtn, 'disabled', false);
-          if (!catalog) {
-            renderList();
-          }
-        }
-      }
-    }
-
-    async function ensureLoaded() {
-      if (loadedOnce) return;
-      await reload();
-    }
-
-    function markStale() {
-      reloadSeq += 1;
-      loadedOnce = false;
-      lastAnchorKey = '';
-      dismissConfirmDrawer();
     }
 
     function refreshLabels() {
@@ -1350,7 +1067,7 @@ export const SessionManagerCard = defineComponent({
       });
       sortSelect.setProps({
         ariaLabel: t('settings.smgr.sortAria'),
-        modelValue: prefs.sortBy,
+        modelValue: state.prefs.sortBy,
         options: getSortOptions(),
       });
       patchText(clearSelBtn, t('settings.smgr.clearSelShort'));
@@ -1370,6 +1087,8 @@ export const SessionManagerCard = defineComponent({
     syncSourceSegments();
 
     onCleanup(() => {
+      controller.destroy();
+      virtualList.destroy();
       moreMenu.destroy();
       sourceSeg.destroy();
       sortSelect.destroy();
@@ -1393,7 +1112,7 @@ export const SessionManagerCard = defineComponent({
         confirmBoxEl,
         resultBoxEl,
         listEl,
-        isLoaded: () => loadedOnce,
+        isLoaded: () => state.loadedOnce,
         ensureLoaded,
         reload,
         markStale,

@@ -14,9 +14,9 @@
 
 ## Security-owned / security-sensitive
 
-- `sidecars/panel/backend/update-archive-security.mjs`
-- `sidecars/panel/backend/update-filesystem-transaction.mjs`
-- `sidecars/panel/backend/update-zip-validator.mjs`
+- `sidecars/panel/backend/updater/update-archive-security.mjs`
+- `sidecars/panel/backend/updater/update-filesystem-transaction.mjs`
+- `sidecars/panel/backend/updater/update-zip-validator.mjs`
 - `sidecars/panel/test/update-archive-security.test.mjs`
 - `sidecars/panel/test/update-filesystem-transaction.test.mjs`
 - `sidecars/panel/test/os-keyring-integration.test.mjs`

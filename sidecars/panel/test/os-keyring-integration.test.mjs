@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPosixKeyringAdapter } from '../backend/account-keyring-store.mjs';
-import { runWindowsCredentialStore } from '../backend/account-switch.mjs';
+import { createPosixKeyringAdapter } from '../backend/accounts/keyring.mjs';
+import { runWindowsCredentialStore } from '../backend/accounts/actions.mjs';
 
 function nativeSpawn(file, args, options = {}) {
   const result = spawnSync(file, args, {

@@ -10,7 +10,7 @@ import {
   isTrustedUpdateArchiveUrl,
   isTrustedUpdateResponseUrl,
   readBoundedUpdateResponse,
-} from '../backend/update-archive-security.mjs';
+} from '../backend/updater/update-archive-security.mjs';
 
 test('ZIP updater accepts only HTTPS archive URLs for the configured GitHub repository', () => {
   const repo = 'yuhuan-dev/antigravity-usage-monitor';
@@ -130,7 +130,7 @@ test('trusted archive fetch follows an approved GitHub asset redirect manually',
   assert.equal(calls[1].options.redirect, 'manual');
 });
 import { buildZipBuffer } from '../scripts/pack-release-zip.mjs';
-import { validateUpdateZip } from '../backend/update-zip-validator.mjs';
+import { validateUpdateZip } from '../backend/updater/update-zip-validator.mjs';
 
 function makeZip(name = 'usage-monitor/plugin.json', data = Buffer.from('{"version":"9.9.9"}')) {
   return buildZipBuffer([{ name, data }]);

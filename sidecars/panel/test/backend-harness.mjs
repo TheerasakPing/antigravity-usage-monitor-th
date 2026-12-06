@@ -13,7 +13,73 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import * as metrics from '../trajectory-metrics.mjs';
+import {
+  MEASUREMENT_VERSION,
+  MODEL_IDENTITY_VERSION,
+  MIN_SPEED_DURATION_SECONDS,
+  MIN_MEAN_OUTPUT_TOKENS,
+  parseIsoMs,
+  normalizeCachedStep,
+  speedMetric,
+  streamSpeedMetric,
+  createSpeedAccumulator,
+  accumulateSpeed,
+  finishSpeed,
+  summarizeSpeed,
+  summarizeTtft,
+  roundMetric,
+} from '../backend/metrics/measurement.mjs';
+import { extractContextBreakdown } from '../backend/metrics/context.mjs';
+import {
+  classifyStepAnomalyError,
+  estimateImageGenStepUsage,
+  inferCompactionStepModels,
+} from '../backend/metrics/model-evidence.mjs';
+import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
+import {
+  extractLatestTaskSteps,
+  summarizeToolCall,
+} from '../backend/metrics/tool-summary.mjs';
+import {
+  getMaxMeaningfulStepIndex,
+  isDaemonBackgroundTaskStep,
+  extractActiveBackgroundTasks,
+  extractLiveActivity,
+  parseSwarmWorkerRole,
+  isParkedOnSwarmWait,
+  extractSwarmMetaFromSteps,
+} from '../backend/metrics/activity.mjs';
+
+export const DEFAULT_METRICS_BINDINGS = {
+  MEASUREMENT_VERSION,
+  MODEL_IDENTITY_VERSION,
+  MIN_SPEED_DURATION_SECONDS,
+  MIN_MEAN_OUTPUT_TOKENS,
+  parseIsoMs,
+  extractContextBreakdown,
+  classifyStepAnomalyError,
+  estimateImageGenStepUsage,
+  extractModelSteps,
+  inferCompactionStepModels,
+  normalizeCachedStep,
+  speedMetric,
+  streamSpeedMetric,
+  createSpeedAccumulator,
+  accumulateSpeed,
+  finishSpeed,
+  summarizeSpeed,
+  summarizeTtft,
+  extractLatestTaskSteps,
+  summarizeToolCall,
+  getMaxMeaningfulStepIndex,
+  isDaemonBackgroundTaskStep,
+  extractActiveBackgroundTasks,
+  extractLiveActivity,
+  parseSwarmWorkerRole,
+  isParkedOnSwarmWait,
+  extractSwarmMetaFromSteps,
+  roundMetric,
+};
 import { stripModuleSyntax } from '../scripts/build-bundle.mjs';
 
 const REAL_CATALOG_RAW = JSON.parse(
@@ -25,7 +91,7 @@ const DEFAULT_BUNDLED_CATALOG = {
   placeholders: REAL_CATALOG_RAW.placeholders,
 };
 
-const BACKEND_MODULE_FILES = [
+export const BACKEND_MODULE_FILES = [
   '../shared/settings-normalization.mjs',
   '../shared/currency-catalog.mjs',
   '../shared/telemetry-display-rules.mjs',
@@ -34,53 +100,105 @@ const BACKEND_MODULE_FILES = [
   '../shared/host-theme.mjs',
   '../shared/workspace-uri.mjs',
   '../shared/prompt-clean.mjs',
-  '../backend/fs-atomic.mjs',
-  '../backend/bridge-paths.mjs',
-  '../backend/context-windows.mjs',
-  '../backend/http-helpers.mjs',
-  '../backend/settings-schema.mjs',
-  '../backend/sqlite-client.mjs',
-  '../backend/trajectory-sqlite-ledger.mjs',
-  '../backend/trajectory-cache-store.mjs',
-  '../backend/config.mjs',
-  '../backend/devtools-port-probe.mjs',
-  '../backend/host-theme-store.mjs',
-  '../backend/account-quota-history.mjs',
-  '../backend/account-vault-crypto.mjs',
-  '../backend/account-keyring-store.mjs',
-  '../backend/account-oauth.mjs',
-  '../backend/account-login.mjs',
-  '../backend/account-switch.mjs',
-  '../backend/endpoint-registry.mjs',
-  '../backend/proto-wire.mjs',
-  '../backend/cli-sqlite-reader.mjs',
-  '../backend/cli-statusline-config.mjs',
-  '../backend/session-migrator.mjs',
-  '../backend/ls-discovery.mjs',
-  '../backend/ide-remote-ssh.mjs',
-  '../backend/pricing-catalog.mjs',
-  '../backend/fx-rates.mjs',
-  '../backend/update-archive-security.mjs',
-  '../backend/plugin-updater.mjs',
-  '../backend/ls-rpc.mjs',
-  '../backend/cloudcode-proxy.mjs',
+  '../backend/core/fs-atomic.mjs',
+  '../backend/core/paths.mjs',
+  '../backend/core/environment.mjs',
+  '../backend/core/runtime-version.mjs',
+  '../backend/settings/schema.mjs',
+  '../backend/core/http-helpers.mjs',
+  '../backend/storage/sqlite/client.mjs',
+  '../backend/storage/ledger/codec.mjs',
+  '../backend/storage/cache/json-files.mjs',
+  '../backend/storage/ledger/read.mjs',
+  '../backend/storage/ledger/store.mjs',
+  '../backend/storage/cache/store.mjs',
+  '../backend/storage/cache/local-store.mjs',
+  '../backend/pricing/catalog.mjs',
+  '../backend/pricing/model-pricing.mjs',
+  '../backend/sources/external-stats.mjs',
+  '../backend/storage/proto-wire.mjs',
+  '../backend/storage/sqlite/native-metadata.mjs',
+  '../backend/storage/sqlite/native-summary.mjs',
+  '../backend/settings/store.mjs',
+  '../backend/host/devtools-port-probe.mjs',
+  '../backend/host/theme-store.mjs',
+  '../backend/quota/pools.mjs',
+  '../backend/upstream/discovery.mjs',
+  '../backend/upstream/endpoints.mjs',
+  '../backend/upstream/rpc.mjs',
+  '../backend/quota/account-history.mjs',
+  '../backend/pricing/fx-rates.mjs',
+  '../backend/upstream/proxy-transport.mjs',
   '../backend/host-i18n/http-fetch.mjs',
+  '../backend/host-i18n/rules.mjs',
   '../backend/host-i18n/pack-manager.mjs',
   '../backend/host-i18n/runtime-translator.mjs',
-  '../backend/host-i18n/index.mjs',
-  '../backend/model-pricing.mjs',
-  '../backend/quota-pools.mjs',
-  '../backend/safety-monitor-scanner.mjs',
-  '../backend/quota-reservation.mjs',
-  '../backend/transcript-fallback.mjs',
-  '../backend/local-conversation-file-snapshot.mjs',
-  '../backend/local-scanner.mjs',
-  '../backend/usage-aggregator.mjs',
-  '../backend/telemetry-builder.mjs',
-  '../backend/desktop-launcher-config.mjs',
-  '../backend/window-bridge.mjs',
-  '../backend/api-actions.mjs',
+  '../backend/sources/conversation-file-snapshot.mjs',
+  '../backend/storage/sqlite/native-step.mjs',
+  '../backend/storage/sqlite/native-live.mjs',
+  '../backend/storage/sqlite/native-trajectory.mjs',
+  '../backend/sources/transcript-fallback.mjs',
+  '../backend/remote/ssh-probe.mjs',
+  '../backend/remote/ide-ssh.mjs',
+  '../backend/host-i18n/service.mjs',
+  '../backend/launcher/common.mjs',
+  '../backend/launcher/windows.mjs',
+  '../backend/launcher/posix.mjs',
+  '../backend/launcher/configure.mjs',
+  '../backend/launcher/ide-argv.mjs',
+  '../backend/cli/install.mjs',
+  '../backend/bridge/cloudcode-proxy.mjs',
+  '../backend/bridge/page-scripts.mjs',
+  '../backend/bridge/transports.mjs',
+  '../backend/bridge/targets.mjs',
+  '../backend/bridge/context-sync.mjs',
+  '../backend/bridge/window-rpc.mjs',
+  '../backend/bridge/overlay-sync.mjs',
+  '../backend/bridge/window-sync.mjs',
+  '../backend/bridge/controller.mjs',
+  '../backend/safety/log-format.mjs',
+  '../backend/safety/log-reader.mjs',
+  '../backend/safety/scanner.mjs',
+  '../backend/quota/reservation-math.mjs',
+  '../backend/quota/reservation-estimates.mjs',
+  '../backend/quota/reservation-observe.mjs',
+  '../backend/quota/reservation-tracker.mjs',
+  '../backend/scanner/local-sources.mjs',
+  '../backend/scanner/trajectory-steps.mjs',
+  '../backend/scanner/transcript-recovery.mjs',
+  '../backend/scanner/incremental-activity.mjs',
+  '../backend/scanner/background-drain.mjs',
+  '../backend/scanner/trajectory-refresh.mjs',
+  '../backend/scanner/conversation-family.mjs',
+  '../backend/scanner/scan-conversations.mjs',
+  '../backend/usage/calculation.mjs',
+  '../backend/usage/snapshots.mjs',
+  '../backend/usage/selected.mjs',
+  '../backend/usage/full.mjs',
+  '../backend/accounts/credentials.mjs',
+  '../backend/accounts/keyring.mjs',
+  '../backend/accounts/oauth/native-clients.mjs',
+  '../backend/accounts/oauth/requests.mjs',
+  '../backend/accounts/login.mjs',
+  '../backend/accounts/vault-store.mjs',
+  '../backend/accounts/actions.mjs',
+  '../backend/updater/update-archive-security.mjs',
+  '../backend/updater/update-zip-validator.mjs',
+  '../backend/updater/update-filesystem-transaction.mjs',
+  '../backend/telemetry/steps.mjs',
+  '../backend/telemetry/agents.mjs',
+  '../backend/telemetry/views.mjs',
+  '../backend/telemetry/fast-scopes.mjs',
+  '../backend/telemetry/service.mjs',
+  '../backend/updater/plugin-updater.mjs',
+  '../backend/api/telemetry.mjs',
+  '../backend/api/accounts.mjs',
+  '../backend/api/settings.mjs',
+  '../backend/api/sessions.mjs',
+  '../backend/api/router.mjs',
   '../main.mjs',
+  '../backend/cli/terminal.mjs',
+  '../backend/cli/render.mjs',
 ];
 
 function loadCombinedBackendSource() {
@@ -116,13 +234,16 @@ export function backendHarness({
   sourceText=null,
   clock=null,
   timerApi={ setTimeout, clearTimeout },
-  metricsImplementation=metrics,
+  metricsImplementation=DEFAULT_METRICS_BINDINGS,
 }={}) {
   const mainUrl = pluginRootPath ? `file://${pluginRootPath}/sidecars/panel/main.mjs` : 'file:///test/sidecars/panel/main.mjs';
   const mainPath = pluginRootPath ? `${pluginRootPath}/sidecars/panel/main.mjs` : '/test/sidecars/panel/main.mjs';
   const source = stripEsmSyntax(sourceText ?? loadCombinedBackendSource(), mainUrl);
   const state={calls:[],errors:[],saves:[],settings,trajectories,summaries,transcripts,transcriptMtimeMs:1,swarmMembers,swarmMembersMtimeMs:1,userStatus,quotaSummary,localCatalog,remoteCatalog,pluginManifest,hasGitDir,gitConfigText,deepStats,deepStatsMtimeMs:1};
   const pendingTmpWrites = new Map();
+  const updateLockRecords = new Map();
+  const updateLockFds = new Map();
+  let nextUpdateLockFd = 100;
   const commitSave = (p, s) => {
     const norm = String(p).replace(/\\/g, '/');
     const parsed = typeof s === 'string' ? JSON.parse(s) : s;
@@ -135,7 +256,7 @@ export function backendHarness({
     }
   };
   const ctx={
-    ...metricsImplementation, URL, AbortSignal, Buffer, TextDecoder, ...timerApi, isDeepStrictEqual, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual,
+    ...DEFAULT_METRICS_BINDINGS, ...metricsImplementation, URL, AbortSignal, Buffer, TextDecoder, ...timerApi, isDeepStrictEqual, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual,
     ...(clock ? { Date: class extends Date {
       constructor(...args) { super(...(args.length ? args : [clock()])); }
       static now() { return clock(); }
@@ -154,7 +275,19 @@ export function backendHarness({
     },
     unlinkSync:(p)=>{
       pendingTmpWrites.delete(String(p));
+      updateLockRecords.delete(String(p));
     },
+    openSync:(p, flags)=>{
+      const key=String(p);
+      if (flags === 'wx' && updateLockRecords.has(key)) {
+        const error=new Error('file already exists'); error.code='EEXIST'; throw error;
+      }
+      const fd=nextUpdateLockFd++;
+      updateLockFds.set(fd,key);
+      updateLockRecords.set(key,'');
+      return fd;
+    },
+    closeSync:()=>{},
     execFile:execFileImpl || ((cmd,args,opts,cb)=>{
       const fn = typeof opts === 'function' ? opts : cb;
       fn(new Error('execFile not mocked'));
@@ -181,11 +314,16 @@ export function backendHarness({
       return false;
     },
     mkdirSync:()=>{},
-    readdirSync:p=>{
+    readdirSync:(p, options)=>{
       const norm = String(p).replace(/\\/g, '/');
       if (diskDirs?.[norm] instanceof Error) throw diskDirs[norm];
-      if (diskDirs && Array.isArray(diskDirs[norm])) return diskDirs[norm];
-      return [];
+      const names = diskDirs && Array.isArray(diskDirs[norm]) ? diskDirs[norm] : [];
+      if (!options?.withFileTypes) return names;
+      return names.map(name => ({
+        name,
+        isDirectory: () => Object.prototype.hasOwnProperty.call(diskDirs, `${norm}/${name}`),
+        isFile: () => !Object.prototype.hasOwnProperty.call(diskDirs, `${norm}/${name}`),
+      }));
     },
     statSync:(p, opts)=>{
       const norm = String(p).replace(/\\/g, '/');
@@ -212,12 +350,18 @@ export function backendHarness({
       return {mtimeMs:0,size:0};
     },
     lstatSync:(p, opts)=>{
+      const key=String(p);
+      if (updateLockRecords.has(key)) {
+        return { size: Buffer.byteLength(updateLockRecords.get(key)), mtimeMs: Date.now(), isFile:()=>true, isSymbolicLink:()=>false };
+      }
       const st = ctx.statSync(p, opts);
-      return st ? {...st, isSymbolicLink:()=>false} : st;
+      return st ? {...st, isFile:()=>true, isSymbolicLink:()=>false} : st;
     },
     readlinkSync:()=>'',
     readFileSync:p=>{
-      const norm = String(p).replace(/\\/g, '/');
+      const rawPath=String(p);
+      if (updateLockRecords.has(rawPath)) return updateLockRecords.get(rawPath);
+      const norm = rawPath.replace(/\\/g, '/');
       if (norm.endsWith('/.system_generated/logs/transcript.jsonl')) {
         const m = norm.match(/\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/i);
         const lines = m && state.transcripts?.[m[1]];
@@ -235,11 +379,21 @@ export function backendHarness({
       if (norm.endsWith('plugin.json')) return JSON.stringify(state.pluginManifest);
       if (norm.endsWith('/.git/config')) return String(state.gitConfigText || '');
       if (norm.endsWith('.ps1')) {
-        return fs.readFileSync(new URL(`../backend/${path.basename(norm)}`, import.meta.url), 'utf8');
+        const scriptUrls = {
+          'accounts/account-credentials.ps1': new URL('../backend/accounts/account-credentials.ps1', import.meta.url),
+          'launcher/windows-shortcut-provision.ps1': new URL('../backend/launcher/windows-shortcut-provision.ps1', import.meta.url),
+        };
+        const relativeScript = norm.slice(norm.lastIndexOf('/backend/') + '/backend/'.length);
+        return fs.readFileSync(scriptUrls[relativeScript], 'utf8');
       }
       return JSON.stringify(cache);
     },
     writeFileSync:(p,s)=>{
+      if (typeof p === 'number') {
+        const key=updateLockFds.get(p);
+        if (key) updateLockRecords.set(key,String(s));
+        return;
+      }
       if (/\.tmp-\d+$/.test(String(p))) {
         pendingTmpWrites.set(String(p), s);
         return;

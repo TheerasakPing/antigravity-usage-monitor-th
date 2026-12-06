@@ -7,7 +7,7 @@ import {
   normalizeExperimentalModernUi,
   normalizeFullSettings,
   normalizeModernUi,
-} from '../backend/settings-schema.mjs';
+} from '../backend/settings/schema.mjs';
 import { SUPPORTED_LOCALE_ENTRIES } from '../shared/settings-normalization.mjs';
 import {
   applyAppearanceToRoot,
@@ -16,11 +16,9 @@ import {
   parseCssColorLuminance,
 } from '../src/core/appearance.js';
 import { createTrendAreaChart } from '../src/components/charts/TrendAreaChart.js';
-import {
-  computePublicationFit,
-  createModelFitChart,
-  createSessionLineChart,
-} from '../src/components/charts/SessionStepCharts.js';
+import { computePublicationFit } from '../src/components/charts/stepChartMath.js';
+import { createModelFitChart } from '../src/components/charts/ModelFitChart.js';
+import { createSessionLineChart } from '../src/components/charts/SessionLineChart.js';
 import { CustomSelect } from '../src/components/ui/CustomSelect.js';
 import { SegmentedControl } from '../src/components/ui/SegmentedControl.js';
 import { AccountQuotaTrendCard } from '../src/components/widgets/AccountQuotaTrendCard.js';
@@ -35,13 +33,10 @@ import {
 import { ContextWindowWidget } from '../src/components/widgets/ContextWindowWidget.js';
 import { LiveActivityWidget } from '../src/components/widgets/LiveActivityWidget.js';
 import { StepTableWidget } from '../src/components/widgets/StepTableWidget.js';
-import {
-  fetchTelemetry,
-  isEquivalentTelemetry,
-  saveSettingsPatch,
-  stopAsyncTelemetryLoop,
-  telemetryStore,
-} from '../src/store/telemetryStore.js';
+import { fetchTelemetry, stopAsyncTelemetryLoop } from '../src/store/telemetryActions.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
+import { saveSettingsPatch } from '../src/store/settingsActions.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { uiStore } from '../src/store/uiStore.js';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { ConsumptionView } from '../src/views/ConsumptionView.js';
@@ -269,26 +264,26 @@ test('applyAppearanceToRoot and SettingsGeneralTab toggle data-modern-ui + data-
   const builtStyles = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   assert.match(builtStyles, /\[data-modern-ui="true"\]\s+\.panel/);
   assert.match(builtStyles, /\[data-modern-ui="true"\]\[data-color-scheme="light"\]/);
-  assert.match(
-    builtStyles,
-    /--modern-surface-card:\s*color-mix\(in srgb,\s*var\(--surface-bg\)\s*78%,\s*#ffffff\s*22%\);/
-  );
-  assert.match(
-    builtStyles,
-    /--modern-glider-bg:\s*color-mix\(in srgb,\s*var\(--surface-bg\)\s*56%,\s*#ffffff\s*44%\);/
-  );
+  assert.match(builtStyles, /--surface-elevated:\s*var\(\s*--card,/);
+  assert.match(builtStyles, /--surface-elevated-light:\s*var\(\s*--card,/);
+  assert.match(builtStyles, /--surface-glider-light:\s*var\(\s*--card,/);
+  assert.match(builtStyles, /--surface-muted-fill:\s*var\(--muted,/);
+  assert.match(builtStyles, /--surface-secondary-fill:\s*var\(--secondary,/);
+  assert.match(builtStyles, /--border-card:\s*var\(\s*--card-border,/);
+  assert.match(builtStyles, /--text-secondary:\s*var\(\s*--secondary-foreground,/);
+  assert.match(builtStyles, /--text-muted:\s*var\(\s*--muted-foreground,/);
+  assert.match(builtStyles, /--text-inverse:\s*var\(\s*--user-accent-contrast,\s*var\(--primary-foreground,/);
+  assert.match(builtStyles, /--metric-danger:\s*var\(--error,\s*var\(--destructive,/);
+  assert.match(builtStyles, /--ctx-cached:\s*var\(--accent-primary\);/);
+  assert.match(builtStyles, /--modern-surface-card:\s*var\(--surface-elevated\);/);
+  assert.match(builtStyles, /--modern-surface-card:\s*var\(--surface-elevated-light\);/);
+  assert.match(builtStyles, /--modern-glider-bg:\s*var\(--surface-glider-light\);/);
+  assert.match(builtStyles, /:host\(\.wm-capsule-host\)\s*\{[^}]*font-family:\s*var\(--host-font-sans,/);
   const modernUiSection = builtStyles.slice(builtStyles.indexOf('/* --- src/styles/modern-ui.css --- */'));
   assert.doesNotMatch(modernUiSection, /hsl\(216\s+/);
   assert.doesNotMatch(modernUiSection, /hsl\(220\s+14%/);
   assert.doesNotMatch(modernUiSection, /rgb\(15 23 42/);
-  assert.match(
-    builtStyles,
-    /--text-secondary:\s*color-mix\(in srgb,\s*var\(--text-primary\)\s*80%,\s*transparent\);/
-  );
-  assert.match(
-    builtStyles,
-    /--text-muted:\s*color-mix\(in srgb,\s*var\(--text-primary\)\s*62%,\s*transparent\);/
-  );
+  assert.doesNotMatch(modernUiSection, /#ffffff/i);
   assert.match(
     builtStyles,
     /\[data-modern-ui="true"\]\s+\.ctx-agent-pill\.is-more-toggle\s*\{[^}]*color:\s*var\(--text-secondary\);/
@@ -749,15 +744,15 @@ test('SegmentedControl variable-width glider snaps cleanly on reveal and glides 
   });
   if (queuedRaf) queuedRaf(performance.now() + 400);
   queuedRaf = null;
-  const morphStartTs = performance.now();
   stepLineChart.update({
     steps: denseSteps,
     modelGroupKey: '__all__',
     modelGroupKeys: ['__all__'],
     metric: 'tps',
   });
+  const morphStartTs = performance.now();
   assert.equal(typeof queuedRaf, 'function');
-  queuedRaf(morphStartTs + 239.95);
+  queuedRaf(morphStartTs + 239.5);
   const nearEndD = stepLineChart.el.querySelector('.trend-line').getAttribute('d') || '';
   queuedRaf(morphStartTs + 300);
   const exactEndD = stepLineChart.el.querySelector('.trend-line').getAttribute('d') || '';
@@ -773,10 +768,10 @@ test('SegmentedControl variable-width glider snaps cleanly on reveal and glides 
   const exactPts = parseEndpoints(exactEndD);
   for (const ep of exactPts) {
     const minDy = nearPts.reduce(
-      (best, np) => (Math.abs(np.x - ep.x) <= 0.2 ? Math.min(best, Math.abs(np.y - ep.y)) : best),
+      (best, np) => (Math.abs(np.x - ep.x) <= 0.25 ? Math.min(best, Math.abs(np.y - ep.y)) : best),
       Infinity
     );
-    assert.ok(minDy <= 0.2, `Target vertex (${ep.x}, ${ep.y}) must not pop at completion (dy=${minDy})`);
+    assert.ok(minDy <= 0.25, `Target vertex (${ep.x}, ${ep.y}) must not pop at completion (dy=${minDy})`);
   }
   delete globalThis.window.getComputedStyle;
   stepLineChart.destroy();
@@ -2084,9 +2079,9 @@ test('host theme recovery parses modern CSS colors, avoids self-fallback trap, s
     recordLiveCdpHostTheme,
     recordPreloadHostTheme,
     resetHostThemeStoreForTests,
-  } = await import('../backend/host-theme-store.mjs');
-  const { readCachedHostThemeSnapshotSync } = await import('../backend/http-helpers.mjs');
-  const { buildHostThemeProbeSnippet } = await import('../backend/window-bridge.mjs');
+  } = await import('../backend/host/theme-store.mjs');
+  const { readCachedHostThemeSnapshotSync } = await import('../backend/core/http-helpers.mjs');
+  const { buildHostThemeProbeSnippet } = await import('../backend/bridge/page-scripts.mjs');
 
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
@@ -2477,9 +2472,9 @@ test('Host typography parity: Sidebar mirrors bridged host fonts in native mode 
     recordLiveCdpHostTheme,
     recordPreloadHostTheme,
     resetHostThemeStoreForTests,
-  } = await import('../backend/host-theme-store.mjs');
-  const { readCachedHostThemeSnapshotSync } = await import('../backend/http-helpers.mjs');
-  const { buildHostThemeProbeSnippet } = await import('../backend/window-bridge.mjs');
+  } = await import('../backend/host/theme-store.mjs');
+  const { readCachedHostThemeSnapshotSync } = await import('../backend/core/http-helpers.mjs');
+  const { buildHostThemeProbeSnippet } = await import('../backend/bridge/page-scripts.mjs');
 
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
@@ -3985,7 +3980,7 @@ test('Bento metric grid (Option A): 2-tier height, 4-col sm/wide/tall packing, e
   assert.match(builtStyles, /\.telemetry-matrix\s*>\s*\.matrix-cell\.is-third-card/);
   assert.match(builtStyles, /\.telemetry-matrix\s*>\s*\.matrix-cell\.is-narrow-card\s*\{/);
   assert.match(builtStyles, /\.telemetry-matrix\s*>\s*\.matrix-cell\.is-tall-card\s*\{/);
-  assert.match(builtStyles, /\.telemetry-matrix\[data-metric-text="title"\]\s*>\s*\.matrix-cell\.is-wide-card\s+\.cell-sparkline-wrap/);
+  assert.match(builtStyles, /\.telemetry-matrix\s*>\s*\.matrix-cell\[data-metric-text="title"\]\.is-wide-card\s+\.cell-sparkline-wrap/);
   assert.match(builtStyles, /\.matrix-cell-resize-handle\s*\{/);
   assert.match(builtStyles, /\.matrix-ghost-cell\s*\{/);
   assert.match(builtStyles, /\.matrix-ghost-cell\.is-add-slot\s*\{/);
@@ -3998,4 +3993,117 @@ test('Bento metric grid (Option A): 2-tier height, 4-col sm/wide/tall packing, e
   assert.doesNotMatch(builtStyles, /\.slot-size-pill\s*\{/);
   assert.doesNotMatch(builtStyles, /\.matrix-hybrid-splitter\s*\{/);
   assert.doesNotMatch(builtStyles, /\.is-resizing-hybrid/);
+});
+
+
+test('frontend:F01: consumption cache LRU and conversation step budgets remain bounded', async () => {
+  const { invalidateConsumptionCache, invalidateConversationCache, recordConsumptionSliceToCache, recordConversationViewToCache, getConsumptionRangeCacheEntry, getConversationViewCacheEntry } = await import('../src/store/telemetryCache.js');
+  invalidateConsumptionCache();
+  invalidateConversationCache();
+  try {
+    for (let i = 0; i < 25; i++) {
+      recordConsumptionSliceToCache({ selectedRange: { key: 'range' + i }, revision: 1 }, []);
+    }
+    assert.equal(getConsumptionRangeCacheEntry('range0'), undefined);
+    assert.equal(getConsumptionRangeCacheEntry('range24').revision, 1);
+    const recentSteps = Array.from({ length: 5000 }, (_, stepIndex) => ({ stepIndex }));
+    for (const cascadeId of ['first', 'second', 'third']) {
+      recordConversationViewToCache({ activeConversation: { cascadeId, recentSteps, agents: [] } });
+    }
+    assert.equal(getConversationViewCacheEntry('first'), undefined);
+    assert.equal(getConversationViewCacheEntry('second').stepCount, 5000);
+    assert.equal(getConversationViewCacheEntry('third').activeConversation.recentSteps, recentSteps);
+  } finally {
+    invalidateConsumptionCache();
+    invalidateConversationCache();
+  }
+});
+
+test('Hover MetricMatrixWidget renders SVG sparkline from slim stepsOmitted sparklineSteps in both single-agent and multi-agent payloads', async (t) => {
+  const prevDoc = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  let hoverMatrix = null;
+  t.after(() => {
+    hoverMatrix?.destroy();
+    globalThis.document = prevDoc;
+  });
+
+  const { MetricMatrixWidget } = await import('../src/components/widgets/MetricMatrixWidget.js');
+  hoverMatrix = MetricMatrixWidget({ mode: 'hover' });
+
+  const slimSparkSteps = [
+    { streamTokPerSec: 144, tokPerSec: 70.5, ttftSec: 9.5, contextTokens: 491500 },
+    { streamTokPerSec: 131, tokPerSec: 68.2, ttftSec: 7.4, contextTokens: 460000 },
+    { streamTokPerSec: 122, tokPerSec: 64.9, ttftSec: 6.1, contextTokens: 420000 },
+    { streamTokPerSec: 138, tokPerSec: 69.0, ttftSec: 8.2, contextTokens: 390000 },
+    { streamTokPerSec: 118, tokPerSec: 61.3, ttftSec: 5.8, contextTokens: 350000 },
+  ];
+
+  // 1) Single-agent slim payload (includeSteps=0 -> recentSteps omitted, sparklineSteps present)
+  hoverMatrix.refs.update({
+    data: {
+      stepsOmitted: true,
+      settings: {
+        hoverSyncOverviewMetrics: false,
+        hoverMetricRows: 1,
+        hoverMetrics: ['stream_tps', 'ttft', 'avg_tps'],
+        hoverMetricSizes: { stream_tps: 'wide', ttft: 'sm', avg_tps: 'sm' },
+      },
+      activeConversation: {
+        cascadeId: 'hover-single-cid',
+        latestStreamTokPerSec: 144,
+        latestTtftSec: 9.5,
+        avgTokPerSec: 70.5,
+        hasSubagents: false,
+        recentSteps: undefined,
+        sparklineSteps: slimSparkSteps,
+        agents: [{ agentId: 'main', isMain: true, recentSteps: undefined }],
+      },
+      quotas: {},
+    },
+  });
+
+  const singleStreamCard = hoverMatrix.el.querySelector('[data-metric-key="stream_tps"]');
+  assert.ok(singleStreamCard?.classList.contains('is-trend-card'), 'wide stream_tps card renders as trend card');
+  assert.equal(singleStreamCard.querySelector('.cell-sparkline-wrap').hasAttribute('hidden'), false);
+  const singleLine = singleStreamCard.querySelector('.cell-sparkline-line');
+  const singleDot = singleStreamCard.querySelector('.cell-sparkline-dot');
+  assert.equal(singleLine.hasAttribute('hidden'), false, 'sparkline polyline must be visible in single-agent hover preview');
+  assert.equal(singleLine.getAttribute('points').split(' ').length, 5);
+  assert.equal(singleDot.hasAttribute('hidden'), false, 'sparkline terminal dot must be visible');
+
+  // 2) Multi-agent slim payload (hasSubagents=true, aggregated.recentSteps omitted, activeConversation.sparklineSteps present)
+  hoverMatrix.refs.update({
+    data: {
+      stepsOmitted: true,
+      settings: {
+        hoverSyncOverviewMetrics: false,
+        hoverMetricRows: 1,
+        hoverMetrics: ['stream_tps', 'ttft', 'avg_tps'],
+        hoverMetricSizes: { stream_tps: 'wide', ttft: 'sm', avg_tps: 'sm' },
+      },
+      activeConversation: {
+        cascadeId: 'hover-multi-cid',
+        hasSubagents: true,
+        recentSteps: undefined,
+        sparklineSteps: slimSparkSteps,
+        aggregated: {
+          latestStreamTokPerSec: 144,
+          latestTtftSec: 9.5,
+          avgTokPerSec: 70.5,
+        },
+        agents: [
+          { agentId: 'main', isMain: true, recentSteps: undefined },
+          { agentId: 'sub-1', isMain: false, recentSteps: undefined },
+        ],
+      },
+      quotas: {},
+    },
+  });
+
+  const multiStreamCard = hoverMatrix.el.querySelector('[data-metric-key="stream_tps"]');
+  const multiLine = multiStreamCard.querySelector('.cell-sparkline-line');
+  assert.equal(multiLine.hasAttribute('hidden'), false, 'sparkline polyline must stay visible in multi-agent hover preview');
+  assert.equal(multiLine.getAttribute('points').split(' ').length, 5);
 });

@@ -1,7 +1,7 @@
 # รายงานประเมินการรวม Upstream v1.6.0
 
 วันที่ตรวจ: 2026-12-06
-สถานะ: **REVIEW REQUIRED — ยังไม่ Merge**
+สถานะ: **Merged into `integration/upstream-v1.6.0` — ยังไม่ Merge เข้า `main`**
 
 ## 1. ขอบเขตและหลักฐาน
 
@@ -14,7 +14,7 @@
 
 ## 2. สรุปการตัดสินใจ
 
-**ยังไม่ควร Merge ทันที** แม้ Release Branch จะมีฟีเจอร์ใหม่ที่มีประโยชน์ เพราะมีการย้ายโครงสร้าง Backend ครั้งใหญ่ และมีจุดที่ทำให้ Thai-first กับ Security hardening ของ Fork หายได้หากรับไฟล์ตาม Upstream ตรง ๆ
+**การรวมโค้ดบน Integration Branch ผ่าน Build และ Test gates แล้ว** แต่ยังไม่ควรนำ Integration นี้เข้า `work/thai-foundation` หรือ `main` จนกว่า Host Thai Pack, runtime acceptance และ native Keychain acceptance จะเสร็จ เพราะ Upstream v1.6.0 มี Backend refactor ขนาดใหญ่และต้องคง Security/Thai-first behavior ของ Fork ไว้
 
 ให้ใช้ `upstream/main` เป็น Stable Tracking Channel และ `upstream/release/v*` เวอร์ชันสูงสุดเป็น Candidate Tracking Channel แยกกัน การเลือก Candidate มา Integration ต้องผ่านการ Review และ Test ก่อนเสมอ
 
@@ -73,18 +73,40 @@ Upstream เพิ่ม Frontend/Backend ownership checks และ committed b
 - Structure customization และ stage color rules
 - Frontend/backend boundary checks และ bundle verification
 
-## 7. ลำดับ Integration ที่ปลอดภัย
+## 7. ขั้นตอน Integration ที่ดำเนินการแล้ว
 
 1. สร้าง `integration/upstream-v1.6.0` จาก `work/thai-foundation` โดยไม่แตะ `main`
-2. Merge `upstream/release/v1.6.0` เข้าสาขา Integration เพื่อให้ Git แสดง rename/conflict จริง
-3. แก้ path migrations ทีละชุด โดยเริ่ม account vault/keyring และ updater
-4. Port Thai-first defaults, dictionary, CLI copy, export locale และ Host i18n strategy
-5. สร้าง bundle ใหม่จาก source modules ห้ามแก้ generated `app.js` แยกจาก source
-6. รวม CI gates ของ Upstream และ Fork
+2. Merge `upstream/release/v1.6.0` ใน Integration Branch และแก้ rename/conflict จริง 13 จุด
+3. ย้าย Security hardening ไปยังโมดูล Account/Vault/Updater ใหม่
+4. Port Thai-first defaults, dictionary, CLI copy และ export locale
+5. สร้าง `app.js` ใหม่จาก source modules ไม่แก้ generated bundle ด้วยมือ
+6. รวม CI gates ของ Upstream และ Fork พร้อมปรับ backend module registry
 7. รัน targeted security tests, Thai locale tests, updater tests, full panel suite และ bundle check
-8. ตรวจ diff, runtime smoke tests และข้อมูลเดิมก่อนเปิด PR สำหรับ Review
+8. เก็บ Host Thai Pack และ runtime/native acceptance ไว้เป็น gates ก่อนเปิด PR สำหรับ Review
 
-## 8. ห้ามทำในขั้นนี้
+## 8. ผลการ Integration และการทดสอบ
+
+- สาขา Integration: `integration/upstream-v1.6.0`
+- รวม `upstream/release/v1.6.0` ในสาขานี้แล้ว โดยไม่แตะ `work/thai-foundation` และ `main`
+- Backend modularization และ path migrations ถูกนำเข้าพร้อม port Security hardening และ Thai-first defaults
+- Panel Thai dictionary: 1,470/1,470 keys แปลครบ; ไม่มี untranslated keys
+- Bundle build: PASS (`app.js` 2,803,732 bytes; `styles.css` 316,932 bytes)
+- Bundle integrity check: PASS
+- Frontend governance: PASS — 147 modules, 16 stylesheets, 10 locales, 31 scoped exceptions
+- Backend architecture: PASS — 144 modules, 107 VM modules, 33 Native modules, no legacy files/imports
+- Full test suite: **716 passed, 0 failed, 6 skipped (722 tests)**
+- Release package: PASS — 1,565,045 bytes; below 1,560 KiB hard cap
+- Host i18n existing pack validation: PASS; Thai Host Pack ยังไม่ถูกสร้าง
+
+## 9. งานที่ยังไม่ปิด
+
+1. Host Thai Pack: Upstream catalog มี 5,685 exact strings และ 1,059 template patterns; ต้องแปลพร้อมรักษา placeholders/regex captures และตรวจ context ก่อนสร้าง pack
+2. GitHub Actions schedule: workflow อยู่ใน branch ที่ยังไม่ใช่ default branch; ต้องได้รับอนุมัติให้นำ workflow เข้า default branchก่อนจึงจะเริ่ม schedule ได้
+3. Runtime acceptance บน Antigravity จริงและตรวจ native Keychain บนแต่ละ OS ยังไม่ถือว่าผ่านจาก unit tests เพียงอย่างเดียว
+4. `release/v1.6.0` ยังไม่มี tag `v1.6.0`; ห้ามถือว่าเป็น production release โดยอัตโนมัติ
+5. ยังไม่มีการเปิด PR หรือ Merge เข้า `main` จาก Integration Branch นี้
+
+## 10. ห้ามทำในขั้นนี้
 
 - ห้าม Merge เข้าสู่ `main`
 - ห้าม Force Push

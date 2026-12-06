@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import {
   acquireUpdateFileLock,
   applyUpdateDirectoryTransaction,
-} from '../backend/update-filesystem-transaction.mjs';
+} from '../backend/updater/update-filesystem-transaction.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'agy-update-fs-'));
@@ -40,7 +40,7 @@ test('exclusive update lock serializes concurrent writers on a real filesystem',
     assert.equal(attempts.filter(Boolean).length, 1);
     const holder = attempts.find(Boolean);
     assert.ok(existsSync(lockPath));
-    const helperUrl = new URL('../backend/update-filesystem-transaction.mjs', import.meta.url).href;
+    const helperUrl = new URL('../backend/updater/update-filesystem-transaction.mjs', import.meta.url).href;
     const runChild = () => spawnSync(process.execPath, [
       '--input-type=module', '-e',
       `import { acquireUpdateFileLock } from ${JSON.stringify(helperUrl)}; const lock = acquireUpdateFileLock(${JSON.stringify(lockPath)}); console.log(lock ? 'acquired' : 'busy'); lock?.release();`,

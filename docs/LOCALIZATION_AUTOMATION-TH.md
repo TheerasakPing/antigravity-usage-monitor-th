@@ -2,10 +2,10 @@
 
 ## สถานะตั้งต้นที่ตรวจพบ
 
-- Panel มี Dictionary `th-TH` อยู่แล้ว โดยไฟล์ `sidecars/panel/src/i18n/th-TH.js` ระบุความครอบคลุม 1,312 keys
+- Panel มี Dictionary `th-TH` อยู่แล้ว โดยไฟล์ `sidecars/panel/src/i18n/th-TH.js` ระบุความครอบคลุม 1,470 keys หลัง port Upstream v1.6.0
 - `th-TH` เป็นค่าเริ่มต้นใน Panel และมี regression test เฉพาะ
 - Host UI ใช้ระบบแยกที่ `host-i18n/` และมีแพ็กภาษาเยอรมัน ฝรั่งเศส ญี่ปุ่น เกาหลี จีนตัวย่อ และจีนตัวเต็ม
-- ยังไม่มี Host Thai Pack ที่ผ่านการแปลและตรวจสอบครบ จึงห้ามสร้างแพ็กไทยด้วยการคัดลอกภาษาอื่นหรือ fallback โดยอ้างว่าแปลเสร็จ
+- Host source catalog ปัจจุบันมี 5,685 exact strings และ 1,059 template patterns; ยังไม่มี Host Thai Pack ที่ผ่านการแปลและตรวจสอบครบ จึงห้ามสร้างแพ็กไทยด้วยการคัดลอกภาษาอื่นหรือ fallback โดยอ้างว่าแปลเสร็จ
 
 ## Pipeline เป้าหมาย
 
@@ -43,3 +43,9 @@
 | Runtime | UI ไม่ล้น, aria-label/tooltip อ่านได้, regression ผ่าน |
 
 ระบบจะยังไม่สร้าง Host Thai Pack สำหรับ Release จนกว่าจะมี exact translations และ dynamic patterns ครบตาม catalog และผ่านการตรวจจริง
+
+## สถานะหลัง Integration v1.6.0
+
+- Panel Thai: 1,470/1,470 keys ผ่าน coverage และ placeholder checks
+- Host i18n: ยังเป็นงานค้าง ต้องสร้าง Thai source modules ให้ครบ exact + pattern rules ก่อน build pack
+- การตรวจ upstream ต้องส่ง source diff ไป translation task queue โดยไม่เขียนทับ translation ที่ผ่าน Review

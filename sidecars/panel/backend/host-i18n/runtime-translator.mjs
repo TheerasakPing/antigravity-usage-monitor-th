@@ -15,152 +15,8 @@
  *    `requestAnimationFrame` 分帧合批，杜绝流式输出掉帧。
  */
 
+import { HOST_I18N_SKIP_CONFIG } from './rules.mjs';
 import { HOST_I18N_GLOBAL_KEY } from '../../shared/host-i18n-protocol.mjs';
-
-/**
- * 宿主页面跳过配置（翻译引擎与未翻译采集器共用单一数据源，通过参数注入到 CDP 隔离执行环境）。
- */
-export const HOST_I18N_SKIP_CONFIG = Object.freeze({
-  tags: Object.freeze([
-    'SCRIPT',
-    'STYLE',
-    'NOSCRIPT',
-    'CODE',
-    'PRE',
-    'TEXTAREA',
-    'SVG',
-    'MATH',
-    'KBD',
-    'SAMP',
-    'VAR',
-    'CANVAS',
-    'VIDEO',
-    'AUDIO',
-    'IFRAME',
-  ]),
-  attrs: Object.freeze([
-    'data-ag-i18n-ignore',
-    'data-markdown-root',
-    'data-markdown-block-index',
-    'data-md-table',
-    'data-quotable-inline',
-    'data-uri',
-    'data-line-tokens',
-    'data-line-number',
-    'data-diff-type',
-    'data-current-original-line',
-    'data-current-modified-line',
-  ]),
-  testIds: Object.freeze([
-    'user-message-content',
-    'user-message-bubble',
-    'agent-message-bubble',
-    'user-message-document-chip',
-    'attached-context-pill',
-    'entity-pill',
-    'resource-link',
-    'file-title-name',
-    'webview-download-filename',
-    'breadcrumb-segment',
-    'planner-response-text',
-    'progress-update-response-text',
-    'planner-response-debug-error',
-    'ask-question-header-text',
-    'ask-question-option-text',
-    'side-question-followup-user',
-    'browser-subagent-thinking',
-    'live-agent-turn',
-    'live-user-turn',
-    'voice-agent-message',
-    'voice-user-message',
-    'voice-transcript-summary',
-    'coordinator-card-latest-line',
-    'comment-card-text',
-    'step-plan-item',
-    'vcs-commit-message',
-    'setup-script-output',
-    'pill-comment-anchor-text',
-    'markdown-code-block-preview',
-    'markdown-frontmatter',
-    'automation-instructions-markdown',
-    'lsp-hover-body',
-    'code-gutter',
-    'code-gutter-diff',
-    'diff-gutter-strip',
-    'artifact-pdf-view',
-    'pdf-text-layer',
-    'transcript-line-text',
-    'terminal-surface',
-    'terminal-tab-surface',
-    'swarm-title',
-    'swarm-overview-frame',
-    'swarm-raw',
-    'swarm-control-message',
-    'swarm-running-activity',
-    'swarm-member-activity',
-    'swarm-member-owner',
-    'swarm-member-workspace',
-  ]),
-  classes: Object.freeze([
-    'monaco-editor',
-    'xterm',
-    'cm-editor',
-    'cm-content',
-    'cm-line',
-    'ProseMirror',
-    'markdown-body',
-    'prose',
-    'md-divider-spacing',
-    'agy-sidebar-row',
-    'katex',
-    'katex-display',
-    'katex-html',
-    'katex-mathml',
-    'md-math-display',
-    'code-block',
-    'code-line',
-    'line-content',
-    'diff-line',
-    'view-lines',
-    'shiki',
-    'prism-code',
-    'hljs',
-    'token-line',
-    'swarm-title',
-    'ov-frame',
-    'raw',
-    'raw-pre',
-    'raw-meta',
-    'msg-body',
-    'post-body',
-    'post-md',
-    'msg-author',
-    'msg-to',
-    'chip-name',
-    'sys-text',
-    'o2-mauth',
-    'o2-wchip',
-    'o2-runsum',
-    'o2-runt',
-    'o2-runnote',
-    'o2-donem',
-    'o2-rcap',
-    'o2-thg',
-    'o2-sttxt',
-    'o2-mnow',
-    'o2-mrole',
-    'o2-tvcap',
-    'hv-nm',
-    'hv-rl',
-  ]),
-  collectorExtraClasses: Object.freeze([
-    'material-symbols-outlined',
-    'material-symbols-rounded',
-    'material-symbols-sharp',
-    'google-symbols',
-    'codicon',
-  ]),
-});
 
 /**
  * 在宿主页面执行：安装或热更新无损 DOM 翻译器，并续期 18 秒看门狗。
@@ -759,47 +615,68 @@ export function applyHostI18nInPage(
           }
         }
       },
-      walkSubtree(node, budgetRef, ancestorsVerifiedSafe = false) {
-        if (!node || budgetRef.remaining <= 0) return false;
-        if (node.nodeType === 3) {
-          budgetRef.remaining -= 1;
-          state.applyTextNode(node, ancestorsVerifiedSafe);
-          return true;
-        }
-        if (node.nodeType !== 1 && node.nodeType !== 11) return true;
-        if (node.nodeType === 1) {
-          if (ancestorsVerifiedSafe ? isSkippedSelf(node) : isSkippedElement(node)) return true;
-          budgetRef.remaining -= 1;
-          state.applyElementAttrs(node, true);
-          if (node.shadowRoot && node.id !== 'ag-usage-monitor-capsule' && node.id !== 'ag-usage-monitor-portal') {
-            state.walkSubtree(node.shadowRoot, budgetRef, true);
-          }
-        }
-        const children = node.childNodes || [];
-        for (let i = 0; i < children.length; i += 1) {
+      walkSubtree(rootNode, budgetRef, rootAncestorsVerifiedSafe = false) {
+        if (!rootNode || budgetRef.remaining <= 0) return false;
+        const stack = [{ node: rootNode, ancestorsVerifiedSafe: rootAncestorsVerifiedSafe }];
+        while (stack.length > 0) {
           if (budgetRef.remaining <= 0) {
-            state.pendingNodes.add(children[i]);
-            return false;
-          }
-          if (children[i]?.nodeType === 3) {
-            let j = i + 1;
-            while (j < children.length && children[j]?.nodeType === 3) {
-              j += 1;
-            }
-            if (j - i >= 2) {
-              const run = [];
-              for (let k = i; k < j; k += 1) run.push(children[k]);
-              budgetRef.remaining -= run.length;
-              state.applyTextNodeRun(run, true);
-              i = j - 1;
-              continue;
-            }
-          }
-          if (!state.walkSubtree(children[i], budgetRef, true)) {
-            for (let j = i + 1; j < children.length; j += 1) {
-              state.pendingNodes.add(children[j]);
+            for (let s = stack.length - 1; s >= 0; s -= 1) {
+              const pending = stack[s];
+              if (pending?.run?.[0]?.parentNode) {
+                state.pendingNodes.add(pending.run[0].parentNode);
+              } else if (pending?.node) {
+                state.pendingNodes.add(pending.node);
+              }
             }
             return false;
+          }
+          const item = stack.pop();
+          if (item?.run) {
+            budgetRef.remaining -= item.run.length;
+            state.applyTextNodeRun(item.run, true);
+            continue;
+          }
+          const { node, ancestorsVerifiedSafe } = item || {};
+          if (!node) continue;
+          if (node.nodeType === 3) {
+            budgetRef.remaining -= 1;
+            state.applyTextNode(node, ancestorsVerifiedSafe);
+            continue;
+          }
+          if (node.nodeType !== 1 && node.nodeType !== 11) continue;
+          if (node.nodeType === 1) {
+            if (ancestorsVerifiedSafe ? isSkippedSelf(node) : isSkippedElement(node)) continue;
+            budgetRef.remaining -= 1;
+            state.applyElementAttrs(node, true);
+          }
+          const children = node.childNodes || [];
+          const nextItems = [];
+          for (let i = 0; i < children.length; i += 1) {
+            if (children[i]?.nodeType === 3) {
+              let j = i + 1;
+              while (j < children.length && children[j]?.nodeType === 3) {
+                j += 1;
+              }
+              if (j - i >= 2) {
+                const run = [];
+                for (let k = i; k < j; k += 1) run.push(children[k]);
+                nextItems.push({ run });
+                i = j - 1;
+                continue;
+              }
+            }
+            nextItems.push({ node: children[i], ancestorsVerifiedSafe: true });
+          }
+          for (let i = nextItems.length - 1; i >= 0; i -= 1) {
+            stack.push(nextItems[i]);
+          }
+          if (
+            node.nodeType === 1 &&
+            node.shadowRoot &&
+            node.id !== 'ag-usage-monitor-capsule' &&
+            node.id !== 'ag-usage-monitor-portal'
+          ) {
+            stack.push({ node: node.shadowRoot, ancestorsVerifiedSafe: true });
           }
         }
         return true;
@@ -843,6 +720,10 @@ export function applyHostI18nInPage(
         state.scheduleFlush();
       },
       scanAllNow() {
+        cancelFrame(state.frameHandle);
+        state.frameHandle = null;
+        state.pendingNodes.clear();
+        state.fullRescanPending = false;
         const scanRoot = document.body || document.documentElement;
         if (!scanRoot) return;
         const budgetRef = { remaining: INITIAL_SCAN_BUDGET };
@@ -891,6 +772,7 @@ export function applyHostI18nInPage(
           const m = mutations[i];
           if (m.type === 'characterData') {
             const rec = state.textRecords.get(m.target);
+            if (rec && m.target.nodeValue === rec.translated) continue;
             const hasAdjacentText =
               m.target?.previousSibling?.nodeType === 3 || m.target?.nextSibling?.nodeType === 3;
             state.enqueue(

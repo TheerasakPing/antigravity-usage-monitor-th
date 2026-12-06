@@ -5,24 +5,35 @@
 
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import {
+  DEFAULT_HOVER_SYNC_OVERVIEW_METRICS,
   deriveMetricCardStyleFromLayout,
   normalizeAccountQuotaRefreshMinutes,
   normalizeAutoConfigureLaunch,
+  normalizeCapsuleClickAction,
+  normalizeCapsuleHoverMode,
+  normalizeCapsuleSlotConfigs,
+  normalizeCliSlotConfigs,
   normalizeCliStatusLineSlots,
   normalizeContextAgentMode,
+  normalizeContextChannelColors,
   normalizeEnableRemoteSshTelemetry,
   normalizeExperimentalQuotaReservation,
   normalizeFontScale,
+  normalizeHoverInteractive,
   normalizeHoverMetricRows,
   normalizeHoverMetricSizes,
   normalizeHoverMetricStyle,
   normalizeHoverMetricTextMode,
   normalizeHoverMetrics,
   normalizeHoverModules,
+  normalizeHoverModuleConfigs,
   normalizeHoverSyncOverviewMetrics,
   normalizeLanguageSetting,
+  normalizeMetricStageRules,
   normalizeModelDisplayMode,
   normalizeModernUi,
+  normalizeModuleConfigs,
+  normalizeMultiSessionCapsuleStyle,
   normalizeOverviewMetricRows,
   normalizeOverviewMetricSizes,
   normalizeOverviewMetricStyle,
@@ -33,9 +44,13 @@ import {
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizeQuotaDisplayMode,
+  normalizeQuotaPaceMarker,
+  normalizeQuotaResetTimeFormat,
   normalizeStandalonePort,
+  normalizeStepColumnConfigs,
   normalizeStepTableColumns,
   normalizeStepTokenComboFormat,
+  normalizeStructurePresets,
   normalizeThemeAccent,
   normalizeTopbarCapsuleSlots,
   normalizeTopbarMultiSessionMode,
@@ -50,68 +65,6 @@ const MAX_SETTINGS_IMPORT_BYTES = 128 * 1024;
 function sanitizePositiveBudgetNum(val) {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-/**
- * 在浏览器端通过内存 Blob 触发文件下载（统一承载文本与二进制载荷）。
- *
- * @param {string} filename
- * @param {BlobPart} blobPart
- * @param {string} [mimeType]
- * @returns {boolean}
- */
-export function triggerBlobDownload(
-  filename,
-  blobPart,
-  mimeType = 'application/octet-stream'
-) {
-  try {
-    if (
-      typeof Blob === 'undefined' ||
-      typeof URL === 'undefined' ||
-      typeof URL.createObjectURL !== 'function' ||
-      typeof document === 'undefined'
-    ) {
-      return false;
-    }
-    const blob = new Blob([blobPart], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.setAttribute('href', url);
-    a.setAttribute('download', String(filename || 'export.dat'));
-    a.style.display = 'none';
-    document.body?.appendChild?.(a);
-    a.click?.();
-    a.remove?.();
-    setTimeout(() => {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {}
-    }, 1000);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 在浏览器端通过内存 Blob 触发文本文件下载。
- *
- * @param {string} filename
- * @param {string} content
- * @param {string} [mimeType]
- * @returns {boolean}
- */
-export function triggerTextFileDownload(
-  filename,
-  content,
-  mimeType = 'application/json;charset=utf-8'
-) {
-  return triggerBlobDownload(
-    String(filename || 'export.json'),
-    String(content ?? ''),
-    mimeType
-  );
 }
 
 const normField = (key, normalizeFn) => ({
@@ -216,6 +169,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
   normField('popoverWidth', normalizePopoverWidth),
   boolField('enableCliStatusLine', true),
   normField('cliStatusLineSlots', normalizeCliStatusLineSlots),
+  normField('cliSlotConfigs', normalizeCliSlotConfigs),
   normField('standalonePort', normalizeStandalonePort),
   normField('autoConfigureLaunch', normalizeAutoConfigureLaunch),
   normField('enableRemoteSshTelemetry', normalizeEnableRemoteSshTelemetry),
@@ -240,10 +194,16 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
       }
     },
   },
+  normField('multiSessionCapsuleStyle', normalizeMultiSessionCapsuleStyle),
   normField('contextAgentMode', normalizeContextAgentMode),
   arrayField('topbarCapsuleSlots', normalizeTopbarCapsuleSlots),
+  normField('capsuleSlotConfigs', normalizeCapsuleSlotConfigs),
+  normField('capsuleHoverMode', normalizeCapsuleHoverMode),
+  normField('hoverInteractive', normalizeHoverInteractive),
+  normField('capsuleClickAction', normalizeCapsuleClickAction),
   arrayField('hoverModules', normalizeHoverModules),
-  boolField('hoverSyncOverviewMetrics', true),
+  boolField('hoverSyncOverviewMetrics', DEFAULT_HOVER_SYNC_OVERVIEW_METRICS),
+  normField('hoverModuleConfigs', normalizeHoverModuleConfigs),
   {
     exportTo: (src, out) => {
       const metrics = normalizeHoverMetrics(src.hoverMetrics);
@@ -305,6 +265,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
     },
   },
   arrayField('overviewModules', normalizeOverviewModules),
+  normField('overviewModuleConfigs', normalizeModuleConfigs),
   {
     exportTo: (src, out) => {
       const metrics = normalizeOverviewMetrics(src.overviewMetrics);
@@ -366,6 +327,8 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
     },
   },
   normField('quotaDisplayMode', normalizeQuotaDisplayMode),
+  normField('quotaResetTimeFormat', normalizeQuotaResetTimeFormat),
+  normField('quotaPaceMarker', normalizeQuotaPaceMarker),
   boolField('showStepTurnRail', false),
   boolField('showStepAgentBadge', true),
   boolField('showStepSpeedColor', false),
@@ -373,6 +336,10 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
   boolField('showStepSafetyReview', false),
   normField('stepTokenComboFormat', normalizeStepTokenComboFormat),
   arrayField('stepTableColumns', normalizeStepTableColumns),
+  normField('stepColumnConfigs', normalizeStepColumnConfigs),
+  normField('metricStageRules', normalizeMetricStageRules),
+  normField('contextChannelColors', normalizeContextChannelColors),
+  arrayField('structurePresets', normalizeStructurePresets),
   normField('experimentalQuotaReservation', normalizeExperimentalQuotaReservation),
   normField('accountQuotaRefreshMinutes', normalizeAccountQuotaRefreshMinutes),
 ]);

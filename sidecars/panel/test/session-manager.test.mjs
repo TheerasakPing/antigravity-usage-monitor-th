@@ -22,34 +22,42 @@ import {
   encodeProtoVarintField,
   filterSummaryProtoIndex,
   parseSummaryProtoIndexIds,
-} from '../backend/proto-wire.mjs';
+} from '../backend/storage/proto-wire.mjs';
 import {
   classifyRunningClientsFromProcesses,
   parsePosixPsSnapshots,
+} from '../backend/sessions/storage/processes.mjs';
+import {
   SESSION_CLIENT_DEFS,
   sumVerifiedDirTreeBytes,
-} from '../backend/session-store.mjs';
+} from '../backend/sessions/storage/layout.mjs';
 import {
   cleanClientSessionsBatch,
   recoverPendingCleanups,
-} from '../backend/session-cleaner.mjs';
+} from '../backend/sessions/cleanup/transaction.mjs';
 import {
   clearOnlineDeleteEndpointCache,
   resolveClientOnlineDeleteEndpoint,
-} from '../backend/session-online-delete.mjs';
+} from '../backend/sessions/online-delete.mjs';
 import {
   clearSessionManagerScanCaches,
+} from '../backend/sessions/readers.mjs';
+import {
   deleteLocalSessions,
   deleteLocalSessionsAsync,
+  sweepLedgerPrivacy,
+} from '../backend/api/session-commands.mjs';
+import {
   previewSessionCleanup,
   previewSessionCleanupAsync,
+} from '../backend/sessions/preview.mjs';
+import {
   scanLocalSessions,
   scanLocalSessionsAsync,
-  sweepLedgerPrivacy,
-} from '../backend/session-manager.mjs';
-import { revealLocalSessionPath } from '../backend/file-exporter.mjs';
-import { dispatchBridgeApiRequest } from '../backend/api-actions.mjs';
-import { createTrajectoryCacheStore } from '../backend/trajectory-cache-store.mjs';
+} from '../backend/sessions/scan.mjs';
+import { revealLocalSessionPath } from '../backend/api/local-files.mjs';
+import { dispatchBridgeApiRequest } from '../backend/api/router.mjs';
+import { createTrajectoryCacheStore } from '../backend/storage/cache/store.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
 function initRichSummaryDb(dbPath) {
@@ -1253,6 +1261,9 @@ test('SessionManagerCard wide split-view avoids duplicate DOM rows and callSessi
     if (simulateLegacy404 && pathname.startsWith('/api/sessions/')) {
       return { ok: false, status: 404, json: async () => ({ error: 'Not found' }) };
     }
+    if (pathname === '/api/sessions/delete' || (pathname === '/api/settings' && body?.__sessionManagerAction === 'delete')) {
+      return { ok: false, status: 409, json: async () => ({ ok: false, error: 'client_running' }) };
+    }
     const out = await dispatchBridgeApiRequest(pathname, method, body, {
       sessionOptions: {
         runningClientsOverride: { desktop: true, cli: false, ide_legacy: false, checked: true },
@@ -1269,7 +1280,7 @@ test('SessionManagerCard wide split-view avoids duplicate DOM rows and callSessi
 
   try {
     const { SessionManagerCard } = await import('../src/components/settings/SessionManagerCard.js');
-    const { deleteLocalSessionsAction } = await import('../src/store/telemetryStore.js');
+    const { deleteLocalSessionsAction } = await import('../src/store/sessionActions.js');
 
     const cid1 = '95555555-5555-4555-8555-555555555501';
     const cid2 = '95555555-5555-4555-8555-555555555502';
@@ -1449,7 +1460,7 @@ test('audit fixes: production parent_id & raw_summary relations, workspace revea
     assert.equal(scan.sessions.find((s) => s.sessionId === sshWsCid)?.projectDir, '');
     assert.equal(scan.sessions.find((s) => s.sessionId === dotWsCid)?.projectDir, '');
 
-    const { getAuthorizedRevealSnapshot } = await import('../backend/session-manager.mjs');
+    const { getAuthorizedRevealSnapshot } = await import('../backend/sessions/scan.mjs');
     const cwdReveal = revealLocalSessionPath(process.cwd(), {
       allowedRoots: [deskRoot],
       allowedPaths: getAuthorizedRevealSnapshot(),
@@ -1506,7 +1517,7 @@ test('audit fixes: production parent_id & raw_summary relations, workspace revea
     // 5. CDP transport 409 business response preserves structured data without HTTP replay
     const { WINDOW_BRIDGE_KEY } = await import('../shared/window-bridge-protocol.mjs');
     const { deliverCdpBridgeResponses } = await import('../src/core/httpClient.js');
-    const { deleteLocalSessionsAction } = await import('../src/store/telemetryStore.js');
+    const { deleteLocalSessionsAction } = await import('../src/store/sessionActions.js');
     const prevWin = globalThis.window;
     const prevFetch = globalThis.fetch;
     const prevDoc = globalThis.document;
@@ -1804,7 +1815,7 @@ test('vsim audit regressions: move->delete linked source scrub, evicted step_ind
   const idle = { desktop: false, cli: false, ide_legacy: false, checked: true };
 
   try {
-    const { migrateSessions } = await import('../backend/session-migrator.mjs');
+    const { migrateSessions } = await import('../backend/sessions/migration/migrate.mjs');
     const deskRoot = join(geminiDir, 'antigravity');
     const cliRoot = join(geminiDir, 'antigravity-cli');
     for (const r of [deskRoot, cliRoot]) {

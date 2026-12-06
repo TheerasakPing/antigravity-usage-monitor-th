@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { mkdtemp, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runPosixCredentialStore } from '../backend/account-keyring-store.mjs';
+import { runPosixCredentialStore } from '../backend/accounts/vault-store.mjs';
 
 test('POSIX vault rejects symlink targets and oversized vault files on a real filesystem', {
   skip: process.platform === 'win32',

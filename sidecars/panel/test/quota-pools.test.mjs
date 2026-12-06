@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isEquivalentTelemetry } from '../src/store/telemetryStore.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
 import { backendHarness } from './backend-harness.mjs';
 
 const FLASH = 'MODEL_PLACEHOLDER_M318';
@@ -747,6 +747,13 @@ test('account tier badge distinguishes Ultra 5x (g1-ultra-lite-tier) vs Ultra 20
     formatAccountTierBadge({ tierName: 'Google AI', planName: 'Enterprise' }),
     'Google AI · Enterprise'
   );
+
+  // 无头 / CLI 回退模式下 GetUserStatus 不可用时，绝不误标为 Google AI · Pro
+  const hOffline = backendHarness({ userStatus: null });
+  const pOffline = await hOffline.buildTelemetryPayloadInternal(null);
+  assert.equal(pOffline.account.tierName, 'Google AI');
+  assert.equal(pOffline.account.planName, '');
+  assert.equal(formatAccountTierBadge(pOffline.account), 'Google AI');
 });
 
 test('argon_weekly capsule & CLI slot enables only when user has an Argon weekly pool and auto-hides otherwise', async () => {
@@ -759,7 +766,7 @@ test('argon_weekly capsule & CLI slot enables only when user has an Argon weekly
   ] = await Promise.all([
     import('../shared/settings-normalization.mjs'),
     import('../shared/telemetry-display-rules.mjs'),
-    import('../backend/cli-statusline-config.mjs'),
+    import('../backend/cli/render.mjs'),
     import('../src/registries/metricRegistry.js'),
     import('../src/i18n/index.js'),
   ]);
@@ -1111,4 +1118,443 @@ test('GetUserStatus >6h weekly resetTime fallback and usageRevision bump when of
     warmPayload.consumption.revision > revBefore,
     'usageRevision must increment when official weekly reset anchor arrives and alters cycle window'
   );
+});
+
+test('accounts without Claude quota entitlement hide Claude & GPT pool, skip reservation tracking, and auto-hide Claude slots while preserving full-outage fallback', async () => {
+  const [
+    { buildQuotaPoolItems },
+    { getCapsuleMetricOptions, resolveCapsuleMetricPresentation },
+    { formatCliStatusLineCapsule },
+    { setI18nLanguage },
+  ] = await Promise.all([
+    import('../src/components/widgets/QuotaPoolsWidget.js'),
+    import('../src/registries/metricRegistry.js'),
+    import('../backend/cli/render.mjs'),
+    import('../src/i18n/index.js'),
+  ]);
+  setI18nLanguage('zh-CN');
+
+  const gemini5hReset = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const geminiWkReset = new Date(Date.now() + 5 * 24 * 3600_000).toISOString();
+
+  // Case A: Account has Gemini quota but NO Claude entitlement (locked/disabled Claude configs, no 3p group in summary)
+  const hGeminiOnly = backendHarness({
+    userStatus: {
+      email: 'gemini-only@example.com',
+      userTier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra' },
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Gemini 4 Neon (Extra High)',
+            modelId: 'gemini-4-neon',
+            modelOrAlias: { model: FLASH },
+            quotaInfo: { remainingFraction: 0.78, resetTime: geminiWkReset },
+          },
+          {
+            label: 'Claude Opus 5.5',
+            modelId: 'claude-opus-5-5',
+            modelOrAlias: { model: 'MODEL_CLAUDE_OPUS_5_5' },
+            disabled: true,
+            quotaInfo: { disabled: true },
+          },
+          {
+            label: 'Claude Sonnet 5.5',
+            modelId: 'claude-sonnet-5-5',
+            modelOrAlias: { model: 'MODEL_CLAUDE_SONNET_5_5' },
+          },
+        ],
+      },
+    },
+    quotaSummary: {
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          buckets: [
+            { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.64, resetTime: gemini5hReset },
+            { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.78, resetTime: geminiWkReset },
+          ],
+        },
+      ],
+    },
+  });
+
+  const pOnly = await hGeminiOnly.buildTelemetryPayloadInternal('none');
+  assert.deepEqual(
+    Array.from(pOnly.quotas.pools, (pool) => pool.poolKey),
+    ['Gemini'],
+    'Unentitled empty Claude & GPT pool must be omitted when Gemini quota is available'
+  );
+  assert.equal(pOnly.quotas.pools[0].isAvailable, true);
+  assert.equal(pOnly.quotas.pools[0].remainingPct, 64);
+
+  // Frontend defensive filter also hides stale unavailable pools when another pool has real data
+  const widgetItems = buildQuotaPoolItems({
+    pools: [
+      { poolKey: 'Gemini', poolLabel: 'Gemini', isAvailable: true, usedPct: 36, remainingPct: 64 },
+      { poolKey: 'Claude & GPT', poolLabel: 'Claude & GPT', isAvailable: false, usedPct: null, remainingPct: null },
+    ],
+  });
+  assert.deepEqual(
+    widgetItems.map((item) => item.key),
+    ['Gemini']
+  );
+
+  // Capsule / CLI metric picker & presentation auto-hide claude_5h / claude_weekly on Gemini-only accounts
+  const pickerOpts = getCapsuleMetricOptions({ quotas: pOnly.quotas });
+  assert.equal(pickerOpts.some((o) => o.value === 'claude_5h'), false);
+  assert.equal(pickerOpts.some((o) => o.value === 'claude_weekly'), false);
+  const pickerWithSelected = getCapsuleMetricOptions({
+    quotas: pOnly.quotas,
+    selectedSlots: ['claude_5h'],
+  });
+  assert.equal(pickerWithSelected.some((o) => o.value === 'claude_5h'), true);
+
+  const capClaude5h = resolveCapsuleMetricPresentation(
+    'claude_5h',
+    { hasTelemetry: true, quotas: pOnly.quotas },
+    34.56
+  );
+  assert.equal(capClaude5h.hidden, true);
+  const capClaudeWk = resolveCapsuleMetricPresentation(
+    'claude_weekly',
+    { hasTelemetry: true, quotas: pOnly.quotas },
+    34.56
+  );
+  assert.equal(capClaudeWk.hidden, true);
+
+  const cliLine = formatCliStatusLineCapsule(
+    { hasTelemetry: true, stepCount: 2, tps: 50, usedPct: 25, quotas: pOnly.quotas },
+    { slots: ['tps', 'claude_5h', 'claude_weekly', 'context'], language: 'zh-CN', color: false }
+  );
+  assert.doesNotMatch(cliLine, /C5h|C周/);
+  assert.match(cliLine, /50\.0 t\/s/);
+
+  // Case B: Full quota RPC failure (zero available pools) still keeps fallback placeholders visible
+  const hOutage = backendHarness({
+    userStatus: {
+      email: 'outage@example.com',
+      cascadeModelConfigData: { clientModelConfigs: [] },
+    },
+    quotaSummary: null,
+  });
+  const pOutage = await hOutage.buildTelemetryPayloadInternal('none');
+  assert.deepEqual(
+    Array.from(pOutage.quotas.pools, (pool) => pool.poolKey),
+    ['Gemini', 'Claude & GPT']
+  );
+  assert.equal(pOutage.quotas.pools.every((pool) => pool.isAvailable === false), true);
+  const outageWidgetItems = buildQuotaPoolItems(pOutage.quotas);
+  assert.deepEqual(
+    Array.from(outageWidgetItems, (item) => item.key),
+    ['Gemini', 'Claude & GPT']
+  );
+});
+
+test('Issue #104: parseCliUsageQuotaJson normalizes agy /usage output (incl. 1970 reset cleanup and 0% exhaustion) into full official quota pools', async () => {
+  const { parseCliUsageQuotaJson } = await import('../backend/upstream/discovery.mjs');
+  const { buildOfficialQuotaPools, selectVisibleQuotaPools } = await import('../backend/quota/pools.mjs');
+
+  const rawStdout = [
+    'some leading cli notice',
+    JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      num_turns: 0,
+      usage: { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 },
+      command: {
+        name: 'usage',
+        data: {
+          description: 'Shared 5h and weekly limits',
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0.976,
+                  reset_time: '2026-12-11T01:29:28Z',
+                },
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0,
+                  reset_time: '2026-12-06T12:29:28Z',
+                },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+                {
+                  id: '3p-5h',
+                  window: '5h',
+                  remaining_fraction: 1,
+                  reset_time: '1970-01-01T00:00:00Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  ].join('\n');
+
+  const normalized = parseCliUsageQuotaJson(rawStdout);
+  assert.ok(normalized, 'parseCliUsageQuotaJson must parse valid agy /usage JSON');
+  assert.equal(normalized.groups.length, 2);
+  assert.equal(normalized.groups[1].buckets[0].resetTime, undefined, 'Epoch-zero 1970 reset_time must be omitted');
+
+  const { quotaPoolsMap } = buildOfficialQuotaPools(normalized, []);
+  const visible = selectVisibleQuotaPools(quotaPoolsMap);
+  assert.deepEqual(
+    visible.map((p) => p.poolKey),
+    ['Gemini', 'Claude & GPT']
+  );
+
+  const gemini = quotaPoolsMap.get('Gemini');
+  assert.equal(gemini.isAvailable, true);
+  assert.equal(gemini.remainingPct, 0, 'Zero remaining_fraction must be preserved as 0%');
+  assert.equal(gemini.resetTime, '2026-12-06T12:29:28Z');
+  assert.equal(gemini.weeklyRemainingPct, 97.6);
+  assert.equal(gemini.weeklyResetTime, '2026-12-11T01:29:28Z');
+
+  const claude = quotaPoolsMap.get('Claude & GPT');
+  assert.equal(claude.isAvailable, true);
+  assert.equal(claude.remainingPct, 100);
+  assert.equal(claude.resetTime, null);
+  assert.equal(claude.weeklyRemainingPct, 100);
+  assert.equal(claude.weeklyResetTime, null);
+
+  // Reject non-SUCCESS payloads cleanly
+  assert.equal(
+    parseCliUsageQuotaJson(JSON.stringify({ status: 'ERROR', command: { name: 'usage', data: { groups: [] } } })),
+    null
+  );
+});
+
+test('Issue #104: resolveLocalAgyCliExecutable & probeCliUsageQuotaSummary enforce CLI dir gate, recursion guard, and tmpdir cwd', async () => {
+  const { resolveLocalAgyCliExecutable, probeCliUsageQuotaSummary } = await import(
+    '../backend/upstream/discovery.mjs'
+  );
+
+  // 1. Desktop-only machine without ~/.gemini/antigravity-cli must not spawn agy even if on PATH
+  assert.equal(
+    resolveLocalAgyCliExecutable({
+      platform: 'linux',
+      homeDir: '/home/desktop-only',
+      env: { PATH: '/usr/local/bin' },
+      existsSyncFn: (p) => p === '/usr/local/bin/agy',
+    }),
+    ''
+  );
+
+  // 2. CLI-initialized machine resolves ~/.gemini/antigravity-cli/bin/agy or PATH agy
+  assert.equal(
+    resolveLocalAgyCliExecutable({
+      platform: 'linux',
+      homeDir: '/home/cli-user',
+      env: { PATH: '/usr/bin' },
+      existsSyncFn: (p) =>
+        p === '/home/cli-user/.gemini/antigravity-cli' || p === '/usr/local/bin/agy',
+    }),
+    '/usr/local/bin/agy'
+  );
+
+  // 3. Recursion guard immediately blocks re-entrant probes
+  const blocked = await probeCliUsageQuotaSummary({
+    agyBin: '/usr/local/bin/agy',
+    env: { USAGE_MONITOR_INTERNAL_CLI_QUOTA_PROBE: '1' },
+    execFileFn: async () => {
+      throw new Error('execFileFn must not run when recursion guard is set');
+    },
+  });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /Recursive/i);
+
+  // 4. Invokes exact flags, injects recursion guard env, and runs in tmpdir cwd
+  let captured = null;
+  const okRes = await probeCliUsageQuotaSummary({
+    agyBin: '/usr/local/bin/agy',
+    cwd: '/tmp/isolated-cwd',
+    env: { HOME: '/home/cli-user' },
+    execFileFn: async (file, args, opts) => {
+      captured = { file, args, opts };
+      return JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 0.88 }],
+              },
+            ],
+          },
+        },
+      });
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(captured.file, '/usr/local/bin/agy');
+  assert.deepEqual(captured.args, ['-p', '/usage', '--output-format', 'json']);
+  assert.equal(captured.opts.cwd, '/tmp/isolated-cwd');
+  assert.equal(captured.opts.env.USAGE_MONITOR_INTERNAL_CLI_QUOTA_PROBE, '1');
+});
+
+test('Issue #104: getCliFallbackQuotaSummary provides non-blocking single-flight SWR, disk hydration, cooldowns, and force throttling', async (t) => {
+  const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { getCliFallbackQuotaSummary, resetCliFallbackQuotaCache } = await import(
+    '../backend/upstream/rpc.mjs'
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'ag-cli-quota-swr-'));
+  const cacheFile = join(dir, 'cli_quota_fallback_cache.json');
+  t.after(() => {
+    resetCliFallbackQuotaCache();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  resetCliFallbackQuotaCache();
+
+  // 1. Missing agy binary returns null quietly and backs off during cooldown
+  let missingCalls = 0;
+  const missingProbe = async () => {
+    missingCalls += 1;
+    return { ok: false, notInstalled: true, error: 'agy CLI unavailable' };
+  };
+  const miss1 = await getCliFallbackQuotaSummary(false, {
+    probeFn: missingProbe,
+    cacheFilePath: cacheFile,
+    nowMs: 1_700_000_000_000,
+    waitForRefresh: true,
+  });
+  assert.equal(miss1, null);
+  assert.equal(missingCalls, 1);
+
+  const miss2 = await getCliFallbackQuotaSummary(false, {
+    probeFn: missingProbe,
+    cacheFilePath: cacheFile,
+    nowMs: 1_700_000_060_000,
+    waitForRefresh: true,
+  });
+  assert.equal(miss2, null);
+  assert.equal(missingCalls, 1, 'Missing binary must respect 300s cooldown');
+
+  // 2. Cold start is non-blocking, deduplicates concurrent polls (single-flight), persists to disk, and fires onUpdate
+  resetCliFallbackQuotaCache();
+  let probeCount = 0;
+  let updateSignals = 0;
+  let resolveSlowProbe = null;
+  const slowProbe = () => {
+    probeCount += 1;
+    return new Promise((resolveDone) => {
+      resolveSlowProbe = resolveDone;
+    });
+  };
+  const baseNow = 1_700_001_000_000;
+  const coldA = await getCliFallbackQuotaSummary(false, {
+    probeFn: slowProbe,
+    cacheFilePath: cacheFile,
+    nowMs: baseNow,
+    onUpdate: () => {
+      updateSignals += 1;
+    },
+  });
+  const coldB = await getCliFallbackQuotaSummary(false, {
+    probeFn: slowProbe,
+    cacheFilePath: cacheFile,
+    nowMs: baseNow + 2000,
+  });
+  assert.equal(coldA.data, null);
+  assert.equal(coldA.refreshFailed, false, 'In-flight cold warm-up must not report refreshFailed');
+  assert.equal(coldB.data, null);
+  assert.equal(probeCount, 1, 'Concurrent 2s polls must deduplicate into a single agy probe');
+
+  const samplePayload = {
+    description: '',
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        description: '',
+        buckets: [
+          { bucketId: 'gemini-5h', displayName: '5h', window: '5h', remainingFraction: 0.91, resetTime: '2026-12-06T14:00:00Z' },
+          { bucketId: 'gemini-weekly', displayName: 'weekly', window: 'weekly', remainingFraction: 0.95, resetTime: '2026-12-13T02:00:00Z' },
+        ],
+      },
+    ],
+  };
+  resolveSlowProbe({ ok: true, data: samplePayload });
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(updateSignals, 1);
+  assert.equal(existsSync(cacheFile), true, 'Successful probe must persist disk SWR cache');
+
+  // 3. Fresh cache hit returns immediately without re-probing; force refresh respects 15s throttle
+  const warmHit = await getCliFallbackQuotaSummary(false, {
+    probeFn: slowProbe,
+    cacheFilePath: cacheFile,
+    nowMs: baseNow + 30_000,
+  });
+  assert.equal(warmHit.data.groups[0].buckets[0].remainingFraction, 0.91);
+  assert.equal(warmHit.isStale, false);
+  assert.equal(probeCount, 1);
+
+  const throttledForce = await getCliFallbackQuotaSummary(true, {
+    probeFn: slowProbe,
+    cacheFilePath: cacheFile,
+    nowMs: baseNow + 5_000,
+  });
+  assert.equal(throttledForce.data.groups[0].buckets[0].remainingFraction, 0.91);
+  assert.equal(probeCount, 1, 'Repeated manual refresh inside 15s must be throttled');
+
+  // 4. Restart hydrates immediately from disk cache (0ms SWR) and refreshes in background when stale (>300s)
+  resetCliFallbackQuotaCache();
+  let refreshedCalls = 0;
+  const refreshedPayload = {
+    description: '',
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        description: '',
+        buckets: [
+          { bucketId: 'gemini-5h', displayName: '5h', window: '5h', remainingFraction: 0.84, resetTime: '2026-12-06T14:00:00Z' },
+        ],
+      },
+    ],
+  };
+  const staleRes = await getCliFallbackQuotaSummary(false, {
+    probeFn: async () => {
+      refreshedCalls += 1;
+      return { ok: true, data: refreshedPayload };
+    },
+    cacheFilePath: cacheFile,
+    nowMs: baseNow + 310_000,
+  });
+  assert.equal(staleRes.data.groups[0].buckets[0].remainingFraction, 0.91, 'Restart must return persisted disk cache immediately');
+  assert.equal(staleRes.isStale, true);
+  assert.equal(refreshedCalls, 1, 'Stale disk cache must trigger background SWR refresh');
+
+  await new Promise((r) => setTimeout(r, 15));
+  const afterSwr = await getCliFallbackQuotaSummary(false, {
+    probeFn: async () => {
+      refreshedCalls += 1;
+      return { ok: true, data: refreshedPayload };
+    },
+    cacheFilePath: cacheFile,
+    nowMs: baseNow + 311_000,
+  });
+  assert.equal(afterSwr.data.groups[0].buckets[0].remainingFraction, 0.84);
+  assert.equal(afterSwr.isStale, false);
+  assert.equal(refreshedCalls, 1);
 });

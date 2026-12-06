@@ -5,9 +5,11 @@ import {
   QR_LEASE_IDLE_EXPIRY_MS,
   QR_REFUND_CONFIRM_WINDOW_MS,
   QR_TENTATIVE_LEASE_TTL_MS,
+} from '../backend/quota/reservation-math.mjs';
+import {
   createQuotaReservationTracker,
-} from '../backend/quota-reservation.mjs';
-import { normalizeFullSettings } from '../backend/settings-schema.mjs';
+} from '../backend/quota/reservation-tracker.mjs';
+import { normalizeFullSettings } from '../backend/settings/schema.mjs';
 import {
   buildExportableSettingsJson,
   parseImportedSettingsJson,
@@ -1138,13 +1140,23 @@ test('QuotaPoolsWidget & SettingsOtherTab render experimental reservation bar/te
     assert.ok(legendEl.querySelector('.quota-legend-line.is-reserved'));
     assert.match(legendEl.textContent, /实占/);
     assert.match(legendEl.textContent, /预占/);
+    const hoverPopOn = widget.refs.hoverPopoverEl;
+    const hoverTextOn = (el) => {
+      el.dispatchEvent({ type: 'mouseenter', target: el, clientX: 120 });
+      const text = hoverPopOn.hidden ? '' : hoverPopOn.textContent;
+      el.dispatchEvent({ type: 'mouseleave', target: el });
+      return text;
+    };
     const metasOn = widget.el.querySelectorAll('.quota-win-meta');
+    const rsvBarsCheck = widget.el.querySelectorAll('.progress-fill-reserved');
     assert.match(metasOn[0].textContent, /· 已用 4\.1%$/);
     assert.doesNotMatch(metasOn[0].textContent, /[()（）]|预占|余/);
-    assert.match(metasOn[0].getAttribute('title') || '', /1\.0%/);
+    assert.equal(metasOn[0].getAttribute('title'), null);
+    assert.match(hoverTextOn(rsvBarsCheck[0]), /预占.*1\.0%/);
     assert.match(metasOn[1].textContent, /· 已用 16\.2%$/);
     assert.doesNotMatch(metasOn[1].textContent, /[()（）]|预占|余/);
-    assert.match(metasOn[1].getAttribute('title') || '', /0\.5%/);
+    assert.equal(metasOn[1].getAttribute('title'), null);
+    assert.match(hoverTextOn(rsvBarsCheck[1]), /预占.*0\.5%/);
 
     const fillBarsOn = widget.el.querySelectorAll('.progress-fill');
     const rsvBarsOn = widget.el.querySelectorAll('.progress-fill-reserved');
@@ -2336,7 +2348,10 @@ test('QuotaPoolsWidget ? popover renders preliminary labels and full-pool token 
     assert.match(fallbackRow.textContent, /周限≈ \$48· 9\.9M/);
 
     const wkRowLeft = widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1];
-    assert.match(wkRowLeft.getAttribute('title') || '', /满池约 \$48 \(9\.9M\)/);
+    assert.equal(wkRowLeft.getAttribute('title'), null);
+    wkRowLeft.dispatchEvent({ type: 'mouseenter', target: wkRowLeft });
+    assert.match(widget.refs.hoverPopoverEl.textContent, /满池约 \$48 \(9\.9M\)/);
+    wkRowLeft.dispatchEvent({ type: 'mouseleave', target: wkRowLeft });
 
     // 3. All pools calibrated & ready: renders per-pool model & fallback cards cleanly
     const allReadyData = {
@@ -2422,10 +2437,11 @@ test('QuotaPoolsWidget ? popover renders preliminary labels and full-pool token 
     assert.doesNotMatch(popover.textContent, /Est\. Weekly Quota/);
     assert.doesNotMatch(popover.textContent, /lowest in pool/);
     assert.match(popover.textContent, /5h≈ \$50· 10\.3M.*Weekly≈ \$50· 10\.3M/);
-    assert.match(
-      widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1].getAttribute('title') || '',
-      /Full ~\$50 \(10\.3M\)/
-    );
+    const wkRowLeftEn = widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1];
+    assert.equal(wkRowLeftEn.getAttribute('title'), null);
+    wkRowLeftEn.dispatchEvent({ type: 'mouseenter', target: wkRowLeftEn });
+    assert.match(widget.refs.hoverPopoverEl.textContent, /Full ~\$50 \(10\.3M\)/);
+    wkRowLeftEn.dispatchEvent({ type: 'mouseleave', target: wkRowLeftEn });
 
     // 5. Pool with 5h-only model card + pool-level preliminary weekly estimate renders supplementary weekly fallback row
     setI18nLanguage('zh-CN');
@@ -4476,4 +4492,53 @@ test('quota-reservation: detectExternalUsage=false suppresses detection, clears 
   assert.equal(saved5h.hasExternalUsage, false);
   assert.equal(saved5h.externalUsedPct, 0);
   assert.equal(saved5h.activeLeases[0].tentative, false, 'tentative flag cleared on existing lease');
+});
+
+test('attachStepAccountOwners attributes newer post-revert/retry steps to activeOwner even when stepIndex drops below maxPrevStepIndex', async () => {
+  const { attachStepAccountOwners } = await import('../backend/scanner/trajectory-steps.mjs');
+  const T0 = Date.parse('2026-12-05T17:38:56.844Z');
+  const prev = {
+    accountName: 'sjee@example.com',
+    steps: [
+      { stepIndex: 100, createdAtMs: T0 - 3_600_000, inputTokens: 1000, outputTokens: 200 },
+      {
+        stepIndex: 6648,
+        createdAtMs: T0,
+        inputTokens: 5000,
+        outputTokens: 300,
+        accountName: 'cloudshark@example.com',
+      },
+    ],
+  };
+  const nextSteps = [
+    // 1. Existing old step retains original entry owner (undefined === entryOwner)
+    { stepIndex: 100, createdAtMs: T0 - 3_600_000, inputTokens: 1000, outputTokens: 200 },
+    // 2. Genuine historical backfill (createdAtMs <= maxPrevCreatedAtMs) retains prevOwner
+    { stepIndex: 250, createdAtMs: T0 - 1_800_000, inputTokens: 2000, outputTokens: 250 },
+    // 3. New branch step after revert/429 retry: stepIndex dropped (6605 < 6648) BUT createdAtMs > T0!
+    { stepIndex: 6605, createdAtMs: T0 + 40_000, inputTokens: 3000, outputTokens: 400 },
+    { stepIndex: 6609, createdAtMs: T0 + 65_000, inputTokens: 3500, outputTokens: 420 },
+    // 4. Subsequent step past maxPrevStepIndex also belongs to activeOwner
+    { stepIndex: 6650, createdAtMs: T0 + 120_000, inputTokens: 4000, outputTokens: 450 },
+  ];
+
+  const owned = attachStepAccountOwners(
+    nextSteps,
+    prev,
+    'cloudshark@example.com',
+    'sjee@example.com'
+  );
+  assert.equal(owned[0].accountName, undefined, 'existing entry-owner step stays inherited');
+  assert.equal(owned[1].accountName, undefined, 'genuine older backfill retains prevOwner');
+  assert.equal(
+    owned[2].accountName,
+    'cloudshark@example.com',
+    'post-revert step with newer timestamp must belong to activeOwner, not prevOwner'
+  );
+  assert.equal(
+    owned[3].accountName,
+    'cloudshark@example.com',
+    'second post-revert branch step must belong to activeOwner'
+  );
+  assert.equal(owned[4].accountName, 'cloudshark@example.com');
 });

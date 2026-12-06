@@ -15,3 +15,6 @@ host-i18n/.tmp-*.json
 
 # Generated upstream monitoring reports
 reports/upstream/
+
+# Local Nexo cache
+.nexo/cache/

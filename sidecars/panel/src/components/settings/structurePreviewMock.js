@@ -47,6 +47,45 @@ export function buildStructurePreviewTelemetry(
     userInputTokens: 1120,
     mcpToolsTokens: 540,
     subagentTokens: 340,
+    channelDetails: {
+      skills: [
+        { name: 'sidecar-memory-audit', scope: 'workspace', tokens: 1240, exact: true },
+        { name: 'host-i18n-sync', scope: 'workspace', tokens: 860, exact: true },
+        { name: 'git-commit-writing', scope: 'global', tokens: 620, exact: false },
+        { name: 'antigravity-guide', scope: 'builtin', tokens: 380, exact: false },
+      ],
+      userRules: [
+        { name: 'user_global', scope: 'global', tokens: 1480, exact: true },
+        { name: 'workspace_frontend', scope: 'workspace', tokens: 420, exact: true },
+      ],
+      mcpTools: [
+        {
+          name: 'usage-monitor_host',
+          toolCount: 4,
+          tokens: 340,
+          exact: false,
+          subItems: ['get_telemetry', 'save_settings', 'refresh_quota'],
+        },
+        {
+          name: 'powershell',
+          toolCount: 2,
+          tokens: 200,
+          exact: false,
+          subItems: ['run_script', 'inspect_process'],
+        },
+      ],
+      systemTools: [
+        { name: 'edit_file', tokens: 3200, exact: true },
+        { name: 'run_command', tokens: 2950, exact: true },
+        { name: 'read_file', tokens: 2150, exact: true },
+        { name: 'invoke_subagent', tokens: 1900, exact: true },
+        { name: 'write_file', tokens: 1600, exact: true },
+      ],
+      systemPrompt: [
+        { name: 'Antigravity Core Identity & Tools', tokens: 3800, exact: true },
+        { name: 'Sandbox & Artifact Rules', tokens: 2000, exact: true },
+      ],
+    },
   };
 
   const subContext = {
@@ -66,6 +105,15 @@ export function buildStructurePreviewTelemetry(
     userRulesTokens: 0,
     mcpToolsTokens: 0,
     subagentTokens: 0,
+    channelDetails: {
+      systemTools: [
+        { name: 'read_file', tokens: 2800, exact: true },
+        { name: 'grep_search', tokens: 2800, exact: true },
+      ],
+      systemPrompt: [
+        { name: 'Subagent Research Harness', tokens: 3400, exact: true },
+      ],
+    },
   };
 
   const mockSteps = [
@@ -85,8 +133,10 @@ export function buildStructurePreviewTelemetry(
       modelUpstream: 'gemini-4-carbon-high',
       upstreamModel: 'gemini-4-carbon-high',
       tokPerSec: 68.4,
+      streamTokPerSec: 124.0,
       ttftSec: 1.15,
       totalDurationSec: 12.6,
+      nativeStreamSec: 11.45,
       streamDurationSec: 11.45,
       contextTokens: 142800,
       inputTokens: 7800,
@@ -120,10 +170,23 @@ export function buildStructurePreviewTelemetry(
         triggeredCount: 0,
         rateLimit429Count: 0,
         fallbackCount: 0,
+        failedCount: 0,
+        maxSeverity: 0,
+        maxConfidence: 10,
         triggerRules: ['edit_file'],
+        riskSignals: [],
+        reasons: [
+          {
+            tier: 'light',
+            kind: 'cleared',
+            severity: 0,
+            confidence: 10,
+            text: 'Routine edit to a local workspace file to update formatting rules; no risk signals present.',
+          },
+        ],
         ambiguous: false,
       },
-      safetyReviewSig: 'L:0:1:1850:0:0:0:0:0:edit_file',
+      safetyReviewSig: 'L:0:1:1850:0:0:0:0:0:edit_file:0:0::L:cleared:0:91:Routine edit to a local ',
     },
     {
       stepIndex: 8,
@@ -142,8 +205,10 @@ export function buildStructurePreviewTelemetry(
       modelUpstream: 'gemini-3.8-flash-n',
       upstreamModel: 'gemini-3.8-flash-n',
       tokPerSec: 96.2,
+      streamTokPerSec: 149.2,
       ttftSec: 0.68,
       totalDurationSec: 5.4,
+      nativeStreamSec: 4.72,
       streamDurationSec: 4.72,
       contextTokens: 72704,
       inputTokens: 8600,
@@ -186,8 +251,10 @@ export function buildStructurePreviewTelemetry(
       modelUpstream: `gemini-4-carbon-high${compactionSuffix}`,
       upstreamModel: 'gemini-4-carbon-high',
       tokPerSec: 46.5,
+      streamTokPerSec: 88.7,
       ttftSec: 3.4,
       totalDurationSec: 15.8,
+      nativeStreamSec: 12.4,
       streamDurationSec: 12.4,
       contextTokens: 128400,
       inputTokens: 49200,
@@ -227,8 +294,10 @@ export function buildStructurePreviewTelemetry(
       modelUpstream: 'gemini-pro-orchestrator',
       upstreamModel: 'gemini-pro-orchestrator',
       tokPerSec: 17.8,
+      streamTokPerSec: 67.8,
       ttftSec: 19.4,
       totalDurationSec: 31.2,
+      nativeStreamSec: 11.8,
       streamDurationSec: 11.8,
       contextTokens: 96200,
       inputTokens: 95400,
@@ -262,10 +331,23 @@ export function buildStructurePreviewTelemetry(
         triggeredCount: 0,
         rateLimit429Count: 0,
         fallbackCount: 0,
+        failedCount: 0,
+        maxSeverity: 6,
+        maxConfidence: 9,
         triggerRules: ['unquoted_shell_operators'],
+        riskSignals: ['Signal B'],
+        reasons: [
+          {
+            tier: 'light',
+            kind: 'escalated',
+            severity: 6,
+            confidence: 9,
+            text: 'Command uses shell piping with BypassSandbox enabled, triggering Risk Signal B for oversight review.',
+          },
+        ],
         ambiguous: false,
       },
-      safetyReviewSig: 'H:1:1:7400:301600:0:0:0:0:unquoted_shell_operators',
+      safetyReviewSig: 'H:1:1:7400:301600:0:0:0:0:unquoted_shell_operators:0:6:Signal B:L:escalated:6:100:Command uses shell pipin',
     },
   ];
 
@@ -309,7 +391,10 @@ export function buildStructurePreviewTelemetry(
     { tokPerSec: 53.6, ttftSec: 1.74, costUsd: 0.047, cacheHitPct: 77.4, contextTokens: 21800, inputTokens: 4800, cacheReadTokens: 16200, outputTokens: 800 },
     { tokPerSec: 76.2, ttftSec: 1.04, costUsd: 0.033, cacheHitPct: 89.5, contextTokens: 17400, inputTokens: 1800, cacheReadTokens: 14800, outputTokens: 800 },
     { tokPerSec: 62.4, ttftSec: 1.48, costUsd: 0.042, cacheHitPct: 68.0, contextTokens: 12600, inputTokens: 4000, cacheReadTokens: 7800, outputTokens: 800 },
-  ];
+  ].map((pt, idx) => ({
+    ...pt,
+    streamTokPerSec: idx === 0 ? 124.0 : +(pt.tokPerSec * 1.48).toFixed(1),
+  }));
 
   const mainAgent = {
     agentId: 'main',
@@ -325,6 +410,10 @@ export function buildStructurePreviewTelemetry(
     speedSampleCount: 15,
     speedSummary: { sampleCount: 15, excludedCount: 1 },
     latestTokPerSec: 68.4,
+    latestStreamTokPerSec: 124.0,
+    latestStreamSec: 11.45,
+    latestOutputTokens: 1420,
+    latestThinkingTokens: 860,
     avgTokPerSec: 54.8,
     latestTtftSec: 1.15,
     avgTtftSec: 1.62,
@@ -383,6 +472,10 @@ export function buildStructurePreviewTelemetry(
     speedSampleCount: 8,
     speedSummary: { sampleCount: 8, excludedCount: 0 },
     latestTokPerSec: 96.2,
+    latestStreamTokPerSec: 149.2,
+    latestStreamSec: 4.72,
+    latestOutputTokens: 704,
+    latestThinkingTokens: 240,
     avgTokPerSec: 88.5,
     latestTtftSec: 0.68,
     avgTtftSec: 0.82,
@@ -489,6 +582,7 @@ export function buildStructurePreviewTelemetry(
           remainingPct: 64,
           reservedPct: 1.0,
           reservedLeaseCount: 1,
+          safetyReviewUsedPct: 1.4,
           resetTime: reset5hIso,
           weeklyUsedPct: 48,
           weeklyRemainingPct: 52,
@@ -497,6 +591,28 @@ export function buildStructurePreviewTelemetry(
           weeklyResetTime: resetWkIso,
           cycle5h: { tokens: 1754800, costUsd: 1.28, calls: 24 },
           cycleWeekly: { tokens: 14200000, costUsd: 11.4, calls: 186 },
+          rateEstimate: {
+            rate5hPctPerUsd: 27.3,
+            eqFull5hUsd: 3.66,
+            eqFull5hTokens: 4870000,
+            rateWeeklyPctPerUsd: 4.21,
+            eqFullWeeklyUsd: 23.8,
+            eqFullWeeklyTokens: 29600000,
+            samples5h: 18,
+            samplesWeekly: 92,
+            models: [
+              {
+                model: 'Gemini 4 Carbon (High)',
+                multiplier: 1.0,
+                rate5hPctPerUsd: 27.3,
+                eqFull5hUsd: 3.66,
+                eqFull5hTokens: 4870000,
+                eqFullWeeklyUsd: 23.8,
+                eqFullWeeklyTokens: 29600000,
+                samples: 18,
+              },
+            ],
+          },
         },
         ...(includeArgonPool
           ? [
@@ -525,6 +641,28 @@ export function buildStructurePreviewTelemetry(
           weeklyResetTime: resetWkIso,
           cycle5h: { tokens: 620000, costUsd: 2.15, calls: 11 },
           cycleWeekly: { tokens: 5800000, costUsd: 18.6, calls: 92 },
+          rateEstimate: {
+            rate5hPctPerUsd: 31.6,
+            eqFull5hUsd: 3.16,
+            eqFull5hTokens: 912000,
+            rateWeeklyPctPerUsd: 2.2,
+            eqFullWeeklyUsd: 45.4,
+            eqFullWeeklyTokens: 14100000,
+            samples5h: 11,
+            samplesWeekly: 64,
+            models: [
+              {
+                model: 'Claude Sonnet 4.6',
+                multiplier: 1.5,
+                rate5hPctPerUsd: 31.6,
+                eqFull5hUsd: 3.16,
+                eqFull5hTokens: 912000,
+                eqFullWeeklyUsd: 45.4,
+                eqFullWeeklyTokens: 14100000,
+                samples: 11,
+              },
+            ],
+          },
         },
       ],
       weekly: {
@@ -555,6 +693,19 @@ export function buildStructurePreviewTelemetry(
           detail: 'src/auth/tokenRefresh.ts',
           startedAtMs: Date.now() - 8000,
           signature: 'mock-preview:24',
+          taskSteps: {
+            total: 4,
+            done: 2,
+            inProgress: 1,
+            failed: 0,
+            currentTitle: t('settings.mock.taskStep3'),
+            items: [
+              { title: t('settings.mock.taskStep1'), status: 'done' },
+              { title: t('settings.mock.taskStep2'), status: 'done' },
+              { title: t('settings.mock.taskStep3'), status: 'in_progress' },
+              { title: t('settings.mock.taskStep4'), status: 'pending' },
+            ],
+          },
         },
         subagents: [
           {
