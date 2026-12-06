@@ -49,3 +49,13 @@
 - Panel Thai: 1,470/1,470 keys ผ่าน coverage และ placeholder checks
 - Host i18n: ยังเป็นงานค้าง ต้องสร้าง Thai source modules ให้ครบ exact + pattern rules ก่อน build pack
 - การตรวจ upstream ต้องส่ง source diff ไป translation task queue โดยไม่เขียนทับ translation ที่ผ่าน Review
+
+## Host Thai queue ปัจจุบัน
+
+- Exact strings ที่ต้องแปล: 5,562 รายการ (หลัง ignore 123 รายการที่ไม่ใช่ UI)
+- Regex/template patterns ที่ต้องแปล: 1,019 รายการ (หลัง ignore 40 รูปแบบ)
+- รวมคิวที่ยังไม่มีคำแปล: 6,581 รายการ
+- รายการที่ต้องตรวจด้าน Security/Permission/Destructive Action เป็นพิเศษ: 424 รายการ
+- `scan-thai-translation-work.mjs` สร้างคิวแบบ Offline จาก Upstream catalog ล่าสุด และแนบ Glossary/Placeholder/Capture metadata
+- `validate-thai-translation-batch.mjs` ตรวจ placeholder และ regex capture references; ทุกผลลัพธ์ยังเป็น Draft/Review และต้องได้รับ Human Approval
+- ยังไม่ได้เชื่อม Translation Provider/API Secret จึงยังไม่สร้างคำแปลอัตโนมัติหรือ Host Thai Pack

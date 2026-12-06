@@ -12,3 +12,5 @@
 10. PR ต้องมี upstream SHA, source diff, translation diff, security impact และ test evidence
 11. Release ต้องผ่าน CI ทุก OS ที่กำหนดและมี Human Approval
 12. หาก workflow หรือ provider ล้มเหลว ให้หยุดอย่างปลอดภัยและเก็บรายงาน ห้าม fallback เป็นการแปลปลอม
+
+13. Upstream Monitor สร้าง Translation Queue ได้ แต่ห้ามสร้างคำแปลหรือ Host Thai Pack จนกว่าจะเชื่อม Provider, ตรวจ Placeholder/Regex และผ่าน Human Approval

@@ -65,6 +65,24 @@ jobs:
             | sort -V | tail -n 1 || true)"
           echo "ref=$RELEASE_REF" >> "$GITHUB_OUTPUT"
 
+      - name: Test Host Thai translation queue scanner
+        run: node --test host-i18n/test/*.test.mjs
+
+      - name: Build Host Thai translation queue from latest upstream catalog
+        shell: bash
+        env:
+          RELEASE_REF: ${{ steps.release.outputs.ref }}
+          HOST_TH_REPORT_DIR: ${{ runner.temp }}/host-thai-translation-queue
+        run: |
+          set -euo pipefail
+          CATALOG_REF="${RELEASE_REF:-upstream/main}"
+          git show "${CATALOG_REF}:host-i18n/sources/en-US.catalog.json" > "${RUNNER_TEMP}/upstream-en-US.catalog.json"
+          git show "${CATALOG_REF}:host-i18n/sources/ignore.json" > "${RUNNER_TEMP}/upstream-ignore.json"
+          node host-i18n/scripts/scan-thai-translation-work.mjs \
+            --catalog="${RUNNER_TEMP}/upstream-en-US.catalog.json" \
+            --ignore="${RUNNER_TEMP}/upstream-ignore.json" \
+            --out-dir="${HOST_TH_REPORT_DIR}"
+
       - name: Analyze stable upstream main
         shell: bash
         env:
@@ -86,5 +104,13 @@ jobs:
         with:
           name: upstream-tracking-report
           path: ${{ runner.temp }}/upstream-report/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Host Thai translation queue
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-thai-translation-queue
+          path: ${{ runner.temp }}/host-thai-translation-queue/
           if-no-files-found: error
           retention-days: 30

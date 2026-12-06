@@ -42,13 +42,14 @@ The list is deliberately conservative. A file can change ownership as the fork e
 1. Fetch `upstream/main`, all `upstream/release/*` branches, and the configured fork target branch.
 2. Analyze `upstream/main` and the highest semantic-version `upstream/release/v*` branch as separate channels.
 3. Calculate merge-base, divergence, upstream commits, changed paths and overlap paths independently for each channel.
-4. Publish separate Markdown and JSON reports as GitHub Actions artifacts and job summaries.
-5. Do not merge, rebase, cherry-pick, push, translate, create branches, or open PRs in the monitor phase.
-6. Any overlapping path is marked for review. Security-sensitive changes always require human approval.
+4. Generate a Host Thai translation work queue from the newest upstream catalog and publish it as a separate artifact; this is task extraction, not automatic translation.
+5. Publish separate Markdown and JSON upstream reports as GitHub Actions artifacts and job summaries.
+6. Do not merge, rebase, cherry-pick, push, translate, create branches, or open PRs in the monitor phase.
+7. Any overlapping path is marked for review. Security-sensitive changes always require human approval.
 
 ## Schedule and activation
 
-`upstream-monitor.yml` is configured to check every six hours at minute 17 UTC and supports manual dispatch. GitHub requires the workflow file to exist on the repository default branch before either scheduled or manual dispatch can be activated. It is currently on `work/thai-foundation`; because `main` is protected from automatic changes, GitHub-hosted scheduling remains pending approval to add the workflow to the default branch. The same inspection script can be run locally in the meantime.
+`upstream-monitor.yml` is configured to check every six hours at minute 17 UTC and supports manual dispatch. GitHub requires the workflow file to exist on the repository default branch before either scheduled or manual dispatch can be activated. It is currently on `work/thai-foundation` and `integration/upstream-v1.6.0`; because `main` is protected from automatic changes, GitHub-hosted scheduling remains pending approval to add the workflow to the default branch. The same inspection script can be run locally in the meantime.
 
 ## Required gates before enabling automatic integration
 

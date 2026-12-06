@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "locale": "th-TH",
+  "sourceLocale": "en-US",
+  "description": "Approved Host UI translations only. Drafts and unreviewed machine output must not be stored as approved entries.",
+  "exact": {},
+  "patterns": {}
+}

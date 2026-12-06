@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "locale": "th-TH",
+  "terms": {
+    "Agent": "เอเจนต์",
+    "Workspace": "Workspace",
+    "Session": "เซสชัน",
+    "Model": "โมเดล",
+    "Context": "บริบท",
+    "Quota": "โควตา",
+    "Tool": "เครื่องมือ",
+    "Skills": "สกิล",
+    "MCP": "MCP",
+    "Pull Request": "Pull Request",
+    "Repository": "Repository",
+    "Branch": "Branch",
+    "Commit": "Commit",
+    "Terminal": "เทอร์มินัล",
+    "Keychain": "Keychain",
+    "Remote-SSH": "Remote-SSH",
+    "Swarm": "Swarm",
+    "Prompt": "พรอมป์ต์",
+    "Token": "โทเค็น",
+    "Permission": "สิทธิ์",
+    "Credential": "ข้อมูลรับรอง"
+  }
+}

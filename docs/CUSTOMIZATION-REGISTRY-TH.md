@@ -78,3 +78,13 @@
 | `src/core/reportExporter.js` | `src/reports/*.js` | Port Thai export formatting and tests |
 
 See `docs/UPSTREAM-INTEGRATION-REVIEW-TH.md` for the detailed risk assessment and acceptance gates.
+
+## Host Thai localization workbench
+
+- `host-i18n/translation-work/th-TH.memory.json` — approved translation memory only
+- `host-i18n/translation-work/th-TH.glossary.json` — approved terminology baseline
+- `host-i18n/scripts/scan-thai-translation-work.mjs` — deterministic pending task scanner
+- `host-i18n/scripts/validate-thai-translation-batch.mjs` — placeholder/regex validation for provider output
+- `host-i18n/scripts/apply-reviewed-thai-batch.mjs` — persists only explicitly approved translations
+
+Generated queue reports are ignored under `host-i18n/translation-work/generated/`. Do not add a partial `sources/th-TH` pack or compile it before full coverage and review.

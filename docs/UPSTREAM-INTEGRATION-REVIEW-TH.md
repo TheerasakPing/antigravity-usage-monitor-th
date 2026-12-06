@@ -100,7 +100,7 @@ Upstream เพิ่ม Frontend/Backend ownership checks และ committed b
 
 ## 9. งานที่ยังไม่ปิด
 
-1. Host Thai Pack: Upstream catalog มี 5,685 exact strings และ 1,059 template patterns; ต้องแปลพร้อมรักษา placeholders/regex captures และตรวจ context ก่อนสร้าง pack
+1. Host Thai Pack: สร้าง Translation Queue แล้ว 6,581 tasks (5,562 exact + 1,019 patterns); ยังต้องเชื่อม Translation Provider, แปล, ตรวจ 424 safety-sensitive items และอนุมัติก่อนสร้าง pack
 2. GitHub Actions schedule: workflow อยู่ใน branch ที่ยังไม่ใช่ default branch; ต้องได้รับอนุมัติให้นำ workflow เข้า default branchก่อนจึงจะเริ่ม schedule ได้
 3. Runtime acceptance บน Antigravity จริงและตรวจ native Keychain บนแต่ละ OS ยังไม่ถือว่าผ่านจาก unit tests เพียงอย่างเดียว
 4. `release/v1.6.0` ยังไม่มี tag `v1.6.0`; ห้ามถือว่าเป็น production release โดยอัตโนมัติ

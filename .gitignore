@@ -18,3 +18,5 @@ reports/upstream/
 
 # Local Nexo cache
 .nexo/cache/
+
+host-i18n/translation-work/generated/

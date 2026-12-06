@@ -2,9 +2,9 @@ name: Cross-Platform CI
 
 on:
   push:
-    branches: [main, 'release/**', 'work/**']
+    branches: [main, 'release/**', 'work/**', 'integration/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'work/**', 'integration/**']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,17 @@ jobs:
 
       - name: Check committed bundle without writing
         run: npm --prefix sidecars/panel run check:bundle
+
+      - name: Generate Host Thai translation queue
+        run: node host-i18n/scripts/scan-thai-translation-work.mjs --out-dir="${{ runner.temp }}/host-thai-translation-queue"
+
+      - name: Upload Host Thai translation queue
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-thai-translation-queue
+          path: ${{ runner.temp }}/host-thai-translation-queue/
+          if-no-files-found: error
+          retention-days: 30
 
   test:
     name: Test (${{ matrix.os }})
@@ -79,6 +90,9 @@ jobs:
           else
             node --test --test-concurrency=1 sidecars/panel/test/*.test.mjs
           fi
+
+      - name: Test upstream tracking and Host Thai translation automation
+        run: node --test scripts/upstream/test/*.test.mjs host-i18n/test/*.test.mjs
 
       - name: Verify host-i18n packs
         shell: bash

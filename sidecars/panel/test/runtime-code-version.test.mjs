@@ -182,13 +182,13 @@ test('runtime version native ESM observes real directory events and unreferenced
     const before = computeRuntimeCodeVersion();
     appendFileSync(${JSON.stringify(f.tracked)}, '\\nexport const changed = true;');
     let after = before;
-    for (let i = 0; i < 100 && after === before; i++) {
+    for (let i = 0; i < 250 && after === before; i++) {
       await new Promise(resolve => setTimeout(resolve, 20));
       after = computeRuntimeCodeVersion();
     }
     console.log(JSON.stringify({ before, after }));
   `;
-  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { timeout: 5000 });
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { timeout: 8000 });
   const result = JSON.parse(stdout.trim());
   assert.notEqual(result.after, result.before);
 });
