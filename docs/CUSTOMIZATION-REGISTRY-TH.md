@@ -63,3 +63,18 @@
 - Shared changed paths: 20
 
 ทะเบียนนี้เป็น baseline จากการตรวจจริง และต้อง regenerate/ทบทวนก่อน integration รอบถัดไป
+
+
+## Upstream v1.6.0 path migration map
+
+| Fork customization | Upstream destination | Required action |
+|---|---|---|
+| `backend/account-keyring-store.mjs` | `backend/accounts/vault-store.mjs` / `backend/accounts/keyring.mjs` | Port file-size and regular-file checks |
+| `backend/account-vault-crypto.mjs` | `backend/accounts/credentials.mjs` | Port scrypt and metadata bounds |
+| `backend/plugin-updater.mjs` | `backend/updater/plugin-updater.mjs` | Port trusted digest, ZIP validation and transactional update helpers |
+| `backend/standalone-server.mjs` | `backend/runtime/standalone-server.mjs` | Preserve Thai login/callback and security behavior |
+| `backend/settings-schema.mjs` | `backend/settings/schema.mjs` | Preserve Thai defaults and settings compatibility |
+| `backend/cli-statusline-config.mjs` | `backend/cli/terminal.mjs` | Port Thai CLI strings and defaults |
+| `src/core/reportExporter.js` | `src/reports/*.js` | Port Thai export formatting and tests |
+
+See `docs/UPSTREAM-INTEGRATION-REVIEW-TH.md` for the detailed risk assessment and acceptance gates.
