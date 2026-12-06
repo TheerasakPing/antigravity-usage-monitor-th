@@ -330,12 +330,15 @@ export function createPosixKeyringAdapter({
         env?.DBUS_SESSION_BUS_ADDRESS || env?.DISPLAY || env?.WAYLAND_DISPLAY
       );
       if (hasSession) {
-        const res = runSpawn('secret-tool', ['--version'], {
+        const res = runSpawn('secret-tool', ['lookup', 'service', '__agy_usage_monitor_probe__', 'username', '__agy_usage_monitor_probe__'], {
           stdio: ['ignore', 'pipe', 'pipe'],
           timeout: 3000,
           env,
         });
-        if (!res?.error && res?.status === 0) {
+        const probeStderr = String(res?.stderr || '').trim();
+        // Exit 1 with no Secret Service transport error means the service is available
+        // but the deliberately nonexistent probe item was not found.
+        if (!res?.error && !isSecretServiceMissingStderr(probeStderr) && (res?.status === 0 || res?.status === 1)) {
           info = {
             supported: true,
             backend: 'linux-secret-service',

@@ -285,7 +285,7 @@ function readLinuxProcCandidates() {
   return results;
 }
 
-async function listCandidateOsProcesses(platform, execCmdFn) {
+async function listCandidateOsProcesses(platform, execCmdFn, procFs = null) {
   if (platform === 'win32') {
     const psScript =
       "Get-CimInstance Win32_Process -Filter \"Name LIKE 'agy%' OR Name LIKE 'antigravity-cli%' OR Name LIKE 'language_server%'\" | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
@@ -309,8 +309,10 @@ async function listCandidateOsProcesses(platform, execCmdFn) {
   }
 
   if (platform === 'linux') {
-    const procList = readLinuxProcCandidates();
-    if (procList.length > 0) return procList;
+    const procList = typeof procFs?.listProcesses === 'function'
+      ? await procFs.listProcesses()
+      : readLinuxProcCandidates();
+    if (Array.isArray(procList) && procList.length > 0) return procList;
   }
 
   const psArgs =
@@ -463,7 +465,7 @@ export async function discoverAntigravityLsEndpoint(options = {}) {
   // 2. 回退枚举操作系统进程并解析监听端口
   let rawProcs = [];
   try {
-    rawProcs = await listCandidateOsProcesses(platform, execCmdFn);
+    rawProcs = await listCandidateOsProcesses(platform, execCmdFn, procFs);
   } catch {
     return null;
   }

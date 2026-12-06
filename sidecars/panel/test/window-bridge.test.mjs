@@ -4958,6 +4958,8 @@ test('Headless CLI LS discovery reads daemon/hub_*.json without subprocesses and
     platform: 'linux',
     daemonDirs: [],
     procFs: {
+      // Isolate process enumeration from the real CI runner /proc namespace.
+      listProcesses: () => [],
       existsSync: (p) => p === '/proc/7788/fd' || p === '/proc/7788/net/tcp',
       readdirSync: (p) => (p === '/proc/7788/fd' ? ['3', '4'] : []),
       readlinkSync: (p) => (p === '/proc/7788/fd/4' ? 'socket:[554433]' : '/dev/null'),

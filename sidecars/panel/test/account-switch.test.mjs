@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -925,7 +925,12 @@ test('macOS Keychain store seals vault with agmk1 master key, avoids argv secret
   assert.deepEqual(saveRes.accounts, ['mac-next@example.com']);
   const rawDiskVault = await readFile(vaultPath, 'utf8');
   const vaultStat = await stat(vaultPath);
-  assert.equal(vaultStat.mode & 0o077, 0, 'vault file must not be group/world accessible');
+  if (process.platform === 'win32') {
+    const acl = execFileSync('icacls.exe', [vaultPath], { encoding: 'utf8', windowsHide: true });
+    assert.doesNotMatch(acl, /Everyone|Authenticated Users|BUILTIN\\Users/i, 'vault ACL must not grant broad user access');
+  } else {
+    assert.equal(vaultStat.mode & 0o077, 0, 'vault file must not be group/world accessible');
+  }
   assert.equal(existsSync(`${vaultPath}.lock`), false, 'vault lock must be released after each operation');
   assert.equal(rawDiskVault.includes('mac-next-refresh-token'), false);
   assert.match(rawDiskVault, /"agmk1:/);
@@ -1745,8 +1750,8 @@ test('deep cross-platform regressions: 0B lock contention, D-Bus secret-service 
     );
 
     const noDaemonSpawn = (cmd, args) => {
-      if (cmd === 'secret-tool' && args[0] === '--version') {
-        return { status: 0, stdout: '0.21.4\n', stderr: '' };
+      if (cmd === 'secret-tool' && args[0] === 'lookup') {
+        return { status: 1, stdout: '', stderr: 'The name org.freedesktop.secrets was not provided by any .service files\n' };
       }
       return {
         status: 1,
