@@ -125,3 +125,4 @@ Upstream เพิ่ม Frontend/Backend ownership checks และ committed b
 - Host Thai automation tests: 21 passed locally; no provider API was called.
 - GitHub repository has no `TRANSLATION_API_KEY`, `TRANSLATION_API_BASE_URL`, or `TRANSLATION_MODEL` configured yet.
 - Workflow files remain on `integration/upstream-v1.6.0`; they are not active on the default branch until an approved merge.
+- Cross-platform GitHub Actions verification for this automation commit: [Run #47675992918](https://github.com/TheerasakPing/antigravity-usage-monitor-th/actions/runs/47675992918) — Ubuntu, macOS, Windows all passed; Panel 716 passed / 0 failed / 6 skipped; localization + upstream automation 22 passed.

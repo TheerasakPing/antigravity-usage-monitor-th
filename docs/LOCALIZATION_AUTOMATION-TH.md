@@ -62,7 +62,7 @@
 
 ## CI Artifact
 
-- GitHub Actions Run #47672892738 ผ่าน Ubuntu/macOS/Windows
+- GitHub Actions Run #47672892738 และ #47675992918 ผ่าน Ubuntu/macOS/Windows
 - สร้างและอัปโหลด artifact `host-thai-translation-queue` สำเร็จ ขนาด 631,970 bytes
 - Artifact เป็นคิวงานแปลเท่านั้น ไม่ใช่คำแปลที่อนุมัติแล้ว และไม่ใช่ Host Thai Pack
 
@@ -75,3 +75,5 @@
 - `approve-thai-drafts.mjs` อนุมัติได้เฉพาะ task IDs ที่ระบุชัดเจน ต้องมี `--approve` และ reviewer identity; ตรวจ placeholder/regex ซ้ำก่อนสร้างไฟล์ Translation Memory ใหม่
 - Draft/Review ไม่ใช่ Approved และไม่สร้าง Host Thai Pack, commit หรือ merge อัตโนมัติ
 - ณ วันที่ 2026-12-06 ตรวจ GitHub Repository แล้ว ยังไม่มี `TRANSLATION_API_KEY`, `TRANSLATION_API_BASE_URL` หรือ `TRANSLATION_MODEL` ตั้งค่าไว้
+
+- Automation implementation commit: `90be3efb2f3cf879cc6cadb5c2345cb1127dae30` (branch `integration/upstream-v1.6.0`); CI Run #47675992918 ผ่านครบสามระบบ
