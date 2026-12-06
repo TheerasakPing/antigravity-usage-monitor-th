@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Antigravity Usage & Speed Monitor Logo" width="84" />
+<img src="assets/logo.svg" alt="Antigravity Usage Monitor TH Logo" width="84" />
 
-# Antigravity Usage & Speed Monitor
+# Antigravity Usage Monitor TH
 
 Local usage, speed, context, and quota monitor for Google Antigravity 2.0, Antigravity IDE, VS Code (official extension), and Antigravity CLI, with no external npm dependencies.
 
-[![Release](https://img.shields.io/github/v/release/yuhuan-dev/antigravity-usage-monitor?style=flat-square&color=2A5E76&label=release)](https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/yuhuan-dev/antigravity-usage-monitor/total?style=flat-square&color=0ea5e9)](https://github.com/yuhuan-dev/antigravity-usage-monitor/releases)
-[![Stars](https://img.shields.io/github/stars/yuhuan-dev/antigravity-usage-monitor?style=flat-square&color=f59e0b)](https://github.com/yuhuan-dev/antigravity-usage-monitor/stargazers)
-[![License](https://img.shields.io/github/license/yuhuan-dev/antigravity-usage-monitor?style=flat-square&color=3b82f6)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=2A5E76&label=release)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/TheerasakPing/antigravity-usage-monitor-th/total?style=flat-square&color=0ea5e9)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases)
+[![Stars](https://img.shields.io/github/stars/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=f59e0b)](https://github.com/TheerasakPing/antigravity-usage-monitor-th/stargazers)
+[![License](https://img.shields.io/github/license/TheerasakPing/antigravity-usage-monitor-th?style=flat-square&color=3b82f6)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20npm%20packages-10b981?style=flat-square)](#local-development)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6366f1?style=flat-square)](#client-support)
 
-English · [简体中文](README.zh-CN.md)
+[ภาษาไทย](README.th.md) · English · [简体中文](README.zh-CN.md)
 
 [Features](#features) · [Screenshots](#screenshots) · [Client Support](#client-support) · [Installation](#installation) · [Usage](#usage) · [Development](#local-development)
 
@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 
 <br />
 
-[Latest Release](https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest) · [Download ZIP (`usage-monitor.zip`)](https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest/download/usage-monitor.zip)
+[Fork Releases](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases) · [Upstream project](https://github.com/yuhuan-dev/antigravity-usage-monitor)
 
 </div>
 
@@ -124,7 +124,7 @@ Keep the folder name as `usage-monitor`. **No `npm install` is needed.**
 
 ### Option 1: Release ZIP
 
-Download [`usage-monitor.zip`](https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest/download/usage-monitor.zip) and extract it into `~/.gemini/config/plugins/` so the directory path is `~/.gemini/config/plugins/usage-monitor`.
+Download [`usage-monitor.zip`](https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases/latest/download/usage-monitor.zip) and extract it into `~/.gemini/config/plugins/` so the directory path is `~/.gemini/config/plugins/usage-monitor`.
 
 <details>
 <summary>Windows PowerShell command for ZIP installation</summary>
@@ -132,7 +132,7 @@ Download [`usage-monitor.zip`](https://github.com/yuhuan-dev/antigravity-usage-m
 ```powershell
 $pluginsDir = "$env:USERPROFILE\.gemini\config\plugins"
 New-Item -ItemType Directory -Path $pluginsDir -Force | Out-Null
-Invoke-WebRequest -Uri "https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest/download/usage-monitor.zip" -OutFile "$env:TEMP\usage-monitor.zip"
+Invoke-WebRequest -Uri "https://github.com/TheerasakPing/antigravity-usage-monitor-th/releases/latest/download/usage-monitor.zip" -OutFile "$env:TEMP\usage-monitor.zip"
 Expand-Archive -Path "$env:TEMP\usage-monitor.zip" -DestinationPath $pluginsDir -Force
 ```
 

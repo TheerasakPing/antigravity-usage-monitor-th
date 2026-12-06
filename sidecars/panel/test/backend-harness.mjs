@@ -60,6 +60,7 @@ const BACKEND_MODULE_FILES = [
   '../backend/ide-remote-ssh.mjs',
   '../backend/pricing-catalog.mjs',
   '../backend/fx-rates.mjs',
+  '../backend/update-archive-security.mjs',
   '../backend/plugin-updater.mjs',
   '../backend/ls-rpc.mjs',
   '../backend/cloudcode-proxy.mjs',

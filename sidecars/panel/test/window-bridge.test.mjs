@@ -4962,6 +4962,12 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
 
     const indexRes = await fetch(`${st.url}/`);
     assert.equal(indexRes.status, 200);
+    assert.equal(indexRes.headers.get('cache-control'), 'no-store, no-cache, must-revalidate');
+    assert.equal(indexRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(indexRes.headers.get('x-frame-options'), 'DENY');
+    assert.equal(indexRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(indexRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(indexRes.headers.get('permissions-policy') || '', /camera=\(\)/);
     assert.equal(await indexRes.text(), 'ASSET:index.html');
 
     const preloadRes = await fetch(`${st.url}/preload.js`);
@@ -5058,6 +5064,21 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
     // Unauthenticated API -> 401 JSON
     const unauthApi = await fetch(`${st.url}/api/telemetry`);
     assert.equal(unauthApi.status, 401);
+    const queryTokenApi = await fetch(`${st.url}/api/telemetry?token=cli-remote-secret`);
+    assert.equal(queryTokenApi.status, 401, 'query-string tokens must never authorize API requests');
+    const queryTokenAsset = await fetch(`${st.url}/app.js?token=cli-remote-secret`);
+    assert.equal(queryTokenAsset.status, 401, 'query-string tokens must not authorize static assets');
+
+    const oversizedPost = await fetch(`${st.url}/api/settings`, {
+      method: 'POST',
+      headers: {
+        Origin: st.url,
+        Authorization: 'Bearer cli-remote-secret',
+        'Content-Type': 'application/json',
+      },
+      body: Buffer.alloc(1024 * 1024 + 1, 0x61),
+    });
+    assert.equal(oversizedPost.status, 413, 'oversized JSON bodies must be rejected before dispatch');
 
     // Bearer header works directly
     const bearerApi = await fetch(`${st.url}/api/telemetry?range=week`, {
@@ -5073,6 +5094,7 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
     assert.equal(loginRedirect.headers.get('location'), '/');
     const setCookie = loginRedirect.headers.get('set-cookie') || '';
     assert.match(setCookie, /ag_um_token=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\//);
+    assert.doesNotMatch(setCookie, /; Secure/); // plain HTTP localhost must not set a Secure-only cookie
     const cookiePair = setCookie.split(';')[0];
 
     // Cookie authenticates same-origin GET and POST, but blocks cross-origin POST CSRF

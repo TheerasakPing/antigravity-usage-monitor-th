@@ -804,6 +804,32 @@ function cliBuildBarGauge(label, pct, { fillFg = SGR_FG_ACCENT, valFg = SGR_FG_B
 }
 
 export const CLI_STATUS_COPY = Object.freeze({
+  'th-TH': {
+    ctx: 'บริบท',
+    gen: 'กำลังสร้าง…',
+    idle: 'ว่าง',
+    avg: 'เฉลี่ย ',
+    sum: 'รวม ',
+    cache: 'แคช ',
+    quotaAuto: '5 ชม.',
+    quotaEmpty: 'โควตา --',
+    wk: 'สัปดาห์',
+    activeSub: (r, s) => `${r} กำลังทำงาน · งานย่อย ${s}`,
+    active: (r) => `${r} กำลังทำงาน`,
+    idleZero: 'ไม่มีงานที่กำลังทำงาน',
+    anom: {
+      capacity: (n) => (n === 1 ? '503' : `503×${n}`),
+      upstream: (n) => (n === 1 ? '500' : `500×${n}`),
+      rate_limit: (n) => `จำกัดอัตรา ${n}`,
+      timeout: (n) => `หมดเวลา ${n}`,
+      disconnect: (n) => `หลุดการเชื่อมต่อ ${n}`,
+      model_output: (n) => `ผลลัพธ์ผิดรูปแบบ ${n}`,
+      safety: (n) => `ความปลอดภัย ${n}`,
+      auth_or_model: (n) => `ปฏิเสธ ${n}`,
+      mixed: (n) => `เตือน ${n}`,
+      error: (n) => `ผิดพลาด ${n}`,
+    },
+  },
   'zh-CN': {
     ctx: '上下文',
     gen: '生成中...',
@@ -1041,7 +1067,7 @@ export const CLI_STATUS_COPY = Object.freeze({
 });
 
 function getCliCopy(locale) {
-  return CLI_STATUS_COPY[locale] || CLI_STATUS_COPY['en-US'];
+  return CLI_STATUS_COPY[locale] || CLI_STATUS_COPY['th-TH'];
 }
 
 function cliResolveQuotaSlotPrefix(metricKey, locale) {
@@ -1060,7 +1086,7 @@ function cliResolveQuotaSlotPrefix(metricKey, locale) {
 function cliRenderSingleSlot(
   metricKey,
   slotCtx,
-  { locale = 'zh-CN', useColor = true, slotSet, usePill = true, gaugeStyle = '' } = {}
+  { locale = 'th-TH', useColor = true, slotSet, usePill = true, gaugeStyle = '' } = {}
 ) {
   const copy = getCliCopy(locale);
   const hasTelemetry = slotCtx.hasTelemetry !== false;
@@ -1270,17 +1296,17 @@ function detectCliHostLocale() {
     process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || ''
   ).trim();
   if (envLang) {
-    return resolveLocaleFromLanguageTag(envLang, 'en-US');
+    return resolveLocaleFromLanguageTag(envLang, 'th-TH');
   }
   try {
     const navLang = globalThis.navigator?.language;
     if (navLang) {
-      return resolveLocaleFromLanguageTag(navLang, 'en-US');
+      return resolveLocaleFromLanguageTag(navLang, 'th-TH');
     }
   } catch {
     // 忽略无 navigator 环境
   }
-  return 'zh-CN';
+  return 'th-TH';
 }
 
 const CLI_STATUS_SLOT_KEEP_PRIORITY = Object.freeze({
@@ -1337,7 +1363,7 @@ function cliStatusHasRenderableValue(metricKey, slotCtx) {
   return cliResolveQuotaPct(slotCtx.quotas, metricKey) != null;
 }
 
-function cliStatusFormatAnomalyTag(anomaly, { locale = 'zh-CN', useColor = true } = {}) {
+function cliStatusFormatAnomalyTag(anomaly, { locale = 'th-TH', useColor = true } = {}) {
   if (!anomaly || !(Number(anomaly.count) > 0)) return '';
   const n = Math.max(1, Math.floor(Number(anomaly.count) || 1));
   const kind = String(anomaly.primaryKind || 'error');
@@ -1381,7 +1407,7 @@ export function formatCliStatusLineCapsule(slotCtx = {}, options = {}) {
           : 'show';
   const showMulti = isTopbarMultiSessionVisible(multiSessionMode, runningCount);
   const showAnomaly = options.showAnomaly !== false;
-  const normLang = normalizeLanguageSetting(options.language);
+  const normLang = normalizeLanguageSetting(options.language ?? 'th-TH');
   const locale = normLang === 'auto' ? detectCliHostLocale() : normLang;
   const copy = getCliCopy(locale);
   const useColor = options.color !== false;
