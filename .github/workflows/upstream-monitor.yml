@@ -50,16 +50,36 @@ jobs:
           set -euo pipefail
           git remote add upstream https://github.com/yuhuan-dev/antigravity-usage-monitor.git || \
             git remote set-url upstream https://github.com/yuhuan-dev/antigravity-usage-monitor.git
-          git fetch --no-tags upstream refs/heads/main:refs/remotes/upstream/main
+          git fetch --no-tags upstream \
+            refs/heads/main:refs/remotes/upstream/main \
+            '+refs/heads/release/*:refs/remotes/upstream/release/*'
           git fetch --no-tags origin "refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
 
-      - name: Run upstream change analysis
+      - name: Detect latest upstream release branch
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_REF="$(git for-each-ref --format='%(refname:short)' refs/remotes/upstream/release \
+            | grep -E '^upstream/release/v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1 || true)"
+          echo "ref=$RELEASE_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Analyze stable upstream main
         shell: bash
         env:
           UPSTREAM_TARGET_REF: origin/${{ steps.target.outputs.branch }}
-          UPSTREAM_REF: upstream/main
           UPSTREAM_REPORT_DIR: ${{ runner.temp }}/upstream-report
-        run: node scripts/upstream/inspect.mjs
+        run: node scripts/upstream/inspect.mjs --upstream-ref=upstream/main --report-dir="$UPSTREAM_REPORT_DIR/main"
+
+      - name: Analyze latest upstream release branch
+        if: steps.release.outputs.ref != ''
+        shell: bash
+        env:
+          UPSTREAM_TARGET_REF: origin/${{ steps.target.outputs.branch }}
+          RELEASE_REF: ${{ steps.release.outputs.ref }}
+          UPSTREAM_REPORT_DIR: ${{ runner.temp }}/upstream-report
+        run: node scripts/upstream/inspect.mjs --upstream-ref="$RELEASE_REF" --report-dir="$UPSTREAM_REPORT_DIR/release"
 
       - name: Upload report
         uses: actions/upload-artifact@v4

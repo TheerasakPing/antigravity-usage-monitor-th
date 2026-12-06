@@ -8,7 +8,8 @@ Track `yuhuan-dev/antigravity-usage-monitor` without allowing upstream changes t
 
 - Fork: `TheerasakPing/antigravity-usage-monitor-th`
 - Upstream: `yuhuan-dev/antigravity-usage-monitor`
-- Tracked upstream branch: `upstream/main`
+- Stable tracking branch: `upstream/main`
+- Release tracking branch: latest semantic-version branch matching `upstream/release/v*` (monitor-only until reviewed)
 - Integration target: `work/thai-foundation`
 - Initial local HEAD: `b4237c718d47fbd04ec483eda0db321736b46580`
 - Initial upstream/main: `7527a52776257a0eb419535c57862b0cbed9c3c7` (v1.5.9)
@@ -16,6 +17,14 @@ Track `yuhuan-dev/antigravity-usage-monitor` without allowing upstream changes t
 - Initial divergence: fork-only 20 commits; upstream-only 19 commits.
 
 These hashes are an audit baseline, not permanent configuration. The monitor always resolves current refs.
+
+## Release-channel discovery (2026-12-06)
+
+- Latest upstream release branch found: `upstream/release/v1.6.0`
+- Branch HEAD: `5e4966c466c704e0815bf6ce9e97ca22376fd67b` (`v1.6.0`, 2026-12-06)
+- Relative to the initial fork HEAD: fork-only 21 commits; release-only 34 commits; 404 changed paths; 21 overlapping paths.
+- The release branch contains substantial changes including backend modularization, session scan streaming/virtualization, structure customization, Remote-WSL support, symlink-safe path resolution, and safety-monitor fixes.
+- This branch is monitored separately from `main`; it is not automatically treated as stable or merged.
 
 ## Ownership model
 
@@ -30,15 +39,16 @@ The list is deliberately conservative. A file can change ownership as the fork e
 
 ## Automation behavior
 
-1. Fetch `upstream/main` and the configured fork target branch.
-2. Calculate merge-base, divergence, upstream commits, changed paths and overlap paths.
-3. Publish Markdown and JSON reports as a GitHub Actions artifact and job summary.
-4. Do not merge, rebase, cherry-pick, push, translate, create branches, or open PRs in the monitor phase.
-5. Any overlapping path is marked for review. Security-sensitive changes always require human approval.
+1. Fetch `upstream/main`, all `upstream/release/*` branches, and the configured fork target branch.
+2. Analyze `upstream/main` and the highest semantic-version `upstream/release/v*` branch as separate channels.
+3. Calculate merge-base, divergence, upstream commits, changed paths and overlap paths independently for each channel.
+4. Publish separate Markdown and JSON reports as GitHub Actions artifacts and job summaries.
+5. Do not merge, rebase, cherry-pick, push, translate, create branches, or open PRs in the monitor phase.
+6. Any overlapping path is marked for review. Security-sensitive changes always require human approval.
 
 ## Schedule and activation
 
-`upstream-monitor.yml` checks every six hours at minute 17 UTC and supports manual dispatch. GitHub scheduled workflows run from the repository's default branch. Until this workflow is present on the fork's default branch, use `workflow_dispatch` on the branch containing this file; the recurring schedule becomes active only after the workflow is accepted into the default branch.
+`upstream-monitor.yml` is configured to check every six hours at minute 17 UTC and supports manual dispatch. GitHub requires the workflow file to exist on the repository default branch before either scheduled or manual dispatch can be activated. It is currently on `work/thai-foundation`; because `main` is protected from automatic changes, GitHub-hosted scheduling remains pending approval to add the workflow to the default branch. The same inspection script can be run locally in the meantime.
 
 ## Required gates before enabling automatic integration
 
