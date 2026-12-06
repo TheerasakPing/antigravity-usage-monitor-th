@@ -81,10 +81,10 @@ jobs:
           AGY_TEST_KEYRING_PASSWORD: ci-only-keyring-password
         run: |
           if [[ "${RUNNER_OS}" == "Linux" ]]; then
-            dbus-run-session -- bash -lc '
+            dbus-run-session -- bash -c '
               set -euo pipefail
-              eval "$(gnome-keyring-daemon --start --components=secrets)"
-              eval "$(printf "%s" "$AGY_TEST_KEYRING_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets)"
+              mkdir -p "$HOME/.local/share/keyrings"
+              eval "$(printf "%s\n" "$AGY_TEST_KEYRING_PASSWORD" | gnome-keyring-daemon --replace --unlock --components=secrets)"
               export AGY_REQUIRE_NATIVE_KEYRING=1
               node --test --test-concurrency=1 sidecars/panel/test/*.test.mjs
             '
